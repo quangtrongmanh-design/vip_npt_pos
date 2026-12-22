@@ -392,9 +392,9 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     return null;
   }
 
-  List> _parseItems(Object? raw) {
-    if (raw is! List<dynamic>) return >[];
-    final out = >[];
+  List _parseItems(Object? raw) {
+    if (raw is! List) return const [];
+    final out = [];
     for (final e in raw) {
       final m = _asMap(e);
       if (m != null) out.add(m);
