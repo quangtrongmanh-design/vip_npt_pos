@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "323843491821",
+    "project_id": "vip-npt-pos",
+    "storage_bucket": "vip-npt-pos.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:323843491821:android:0cade16ead3927538a49e4",
+        "android_client_info": {
+          "package_name": "com.vipnpt.pos"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBBIZVbzcsNiDtICIbaNCU_lZjD8GVsjdA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
