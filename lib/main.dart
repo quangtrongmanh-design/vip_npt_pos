@@ -393,6 +393,14 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     return '${b.toString()}đ';
   }
 
+  List> _parseItems(dynamic raw) {
+    final list = (raw as List?) ?? const [];
+    return list
+        .whereType()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
   void _writeLog(
     Transaction tx, {
     required String action,
@@ -418,10 +426,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     final target = _targetName(zoneId, index);
     await FirebaseFirestore.instance.runTransaction((tx) async {
       final snap = await tx.get(ref);
-      final items = List>.from(
-        ((snap.data()?['items'] as List?) ?? [])
-            .map((e) => Map<String, dynamic>.from(e)),
-      );
+      final items = _parseItems(snap.data()?['items']);
       items.add({
         'lineId': '${DateTime.now().microsecondsSinceEpoch}_${menuItem['id']}',
         'id': menuItem['id'],
@@ -462,16 +467,13 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     final target = _targetName(zoneId, index);
     await FirebaseFirestore.instance.runTransaction((tx) async {
       final snap = await tx.get(ref);
-      final items = List>.from(
-        ((snap.data()?['items'] as List?) ?? [])
-            .map((e) => Map<String, dynamic>.from(e)),
-      );
+      final items = _parseItems(snap.data()?['items']);
       final i = items.indexWhere((e) => e['lineId'] == lineId);
       if (i < 0) return;
       final cur = items[i];
       final oldQty = (cur['qty'] as int?) ?? 1;
       final oldNote = (cur['note'] as String?) ?? '';
-      final name = cur['name'] as String? ?? '';
+      final name = (cur['name'] as String?) ?? '';
 
       if (newQty != null && newQty <= 0) {
         items.removeAt(i);
@@ -499,8 +501,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
             tx,
             action: 'EDIT_NOTE',
             target: target,
-            detail:
-                'Sửa ghi chú $name: "$oldNote" -> "${newNote.trim()}"',
+            detail: 'Sửa ghi chú $name: "$oldNote" -> "${newNote.trim()}"',
           );
         }
         items[i] = cur;
@@ -542,7 +543,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
       await _mutateLine(
         zoneId: zoneId,
         index: index,
-        lineId: line['lineId'],
+        lineId: line['lineId'] as String,
         newNote: ctrl.text,
       );
     }
@@ -553,10 +554,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     final target = _targetName(zoneId, index);
     await FirebaseFirestore.instance.runTransaction((tx) async {
       final snap = await tx.get(ref);
-      final items = List>.from(
-        ((snap.data()?['items'] as List?) ?? [])
-            .map((e) => Map<String, dynamic>.from(e)),
-      );
+      final items = _parseItems(snap.data()?['items']);
       if (items.isEmpty) return;
       final total = items.fold<int>(
         0,
@@ -571,7 +569,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
       });
       tx.set(
         ref,
-        {'items': [], 'updatedAt': FieldValue.serverTimestamp()},
+        {'items': >[], 'updatedAt': FieldValue.serverTimestamp()},
         SetOptions(merge: true),
       );
       _writeLog(
@@ -590,10 +588,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
       builder: (ctx) => StreamBuilder<DocumentSnapshot>>(
         stream: _tablesCol.doc('${zoneId}_$index').snapshots(),
         builder: (ctx, snap) {
-          final items = List>.from(
-            ((snap.data?.data()?['items'] as List?) ?? [])
-                .map((e) => Map<String, dynamic>.from(e)),
-          );
+          final items = _parseItems(snap.data?.data()?['items']);
           final total = items.fold<int>(
             0,
             (s, e) => s + ((e['price'] as int? ?? 0) * (e['qty'] as int? ?? 1)),
@@ -643,11 +638,12 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                       itemBuilder: (_, i) {
                         final e = items[i];
                         final qty = (e['qty'] as int?) ?? 1;
+                        final price = (e['price'] as int?) ?? 0;
                         final note = (e['note'] as String?) ?? '';
                         return ListTile(
                           dense: true,
                           title: Text(
-                            '${e['name']} • ${_vnd((e['price'] as int) * qty)}',
+                            '${e['name']} • ${_vnd(price * qty)}',
                           ),
                           subtitle: Text(
                             '${note.isEmpty ? 'Không ghi chú' : 'Ghi chú: $note'} • Thêm: ${e['addedBy']} • Sửa: ${e['updatedBy']}',
@@ -665,7 +661,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                                 onPressed: () => _mutateLine(
                                   zoneId: zoneId,
                                   index: index,
-                                  lineId: e['lineId'],
+                                  lineId: e['lineId'] as String,
                                   newQty: qty - 1,
                                 ),
                               ),
@@ -680,7 +676,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                                 onPressed: () => _mutateLine(
                                   zoneId: zoneId,
                                   index: index,
-                                  lineId: e['lineId'],
+                                  lineId: e['lineId'] as String,
                                   newQty: qty + 1,
                                 ),
                               ),
@@ -777,8 +773,8 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
         return StreamBuilder<QuerySnapshot>>(
           stream: _tablesCol.snapshots(),
           builder: (context, tableSnap) {
-            final map = {
-              for (final d in tableSnap.data?.docs ?? []) d.id: d.data(),
+            final map = <String, Map<String, dynamic>>{
+              for (final d in tableSnap.data?.docs ?? const []) d.id: d.data(),
             };
             final n = counts[_zoneId] ?? 5;
             return Column(
@@ -817,9 +813,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                     itemCount: n,
                     itemBuilder: (_, i) {
                       final idx = i + 1;
-                      final items = List>.from(
-                        ((map['${_zoneId}_$idx']?['items']) as List?) ?? [],
-                      );
+                      final items = _parseItems(map['${_zoneId}_$idx']?['items']);
                       final hasOrder = items.isNotEmpty;
                       final total = items.fold<int>(
                         0,
@@ -905,7 +899,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
       stream:
           _logsCol.orderBy('createdAt', descending: true).limit(150).snapshots(),
       builder: (context, snap) {
-        final docs = snap.data?.docs ?? [];
+        final docs = snap.data?.docs ?? const [];
         if (docs.isEmpty) {
           return const Center(child: Text('Chưa có lịch sử thao tác.'));
         }
@@ -943,89 +937,36 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
             padding: const EdgeInsets.all(16),
             child: Column(
               children: [
-                ListTile(
-                  title: const Text('Vỉa hè (bàn)'),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        onPressed:
-                            viaHe > 1 ? () => setLocal(() => viaHe--) : null,
-                        icon: const Icon(Icons.remove),
-                      ),
-                      Text('$viaHe'),
-                      IconButton(
-                        onPressed: () => setLocal(() => viaHe++),
-                        icon: const Icon(Icons.add),
-                      ),
-                    ],
-                  ),
+                _zoneStepper('Vỉa hè', viaHe, (v) => setLocal(() => viaHe = v)),
+                _zoneStepper(
+                  'Trong nhà',
+                  trongNha,
+                  (v) => setLocal(() => trongNha = v),
                 ),
-                ListTile(
-                  title: const Text('Trong nhà (bàn)'),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        onPressed: trongNha > 1
-                            ? () => setLocal(() => trongNha--)
-                            : null,
-                        icon: const Icon(Icons.remove),
-                      ),
-                      Text('$trongNha'),
-                      IconButton(
-                        onPressed: () => setLocal(() => trongNha++),
-                        icon: const Icon(Icons.add),
-                      ),
-                    ],
-                  ),
-                ),
-                ListTile(
-                  title: const Text('Võng'),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        onPressed:
-                            vong > 1 ? () => setLocal(() => vong--) : null,
-                        icon: const Icon(Icons.remove),
-                      ),
-                      Text('$vong'),
-                      IconButton(
-                        onPressed: () => setLocal(() => vong++),
-                        icon: const Icon(Icons.add),
-                      ),
-                    ],
-                  ),
-                ),
+                _zoneStepper('Võng', vong, (v) => setLocal(() => vong = v)),
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
-                  height: 50,
+                  height: 48,
                   child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF3E1800),
+                      foregroundColor: Colors.white,
+                    ),
                     onPressed: () async {
-                      await FirebaseFirestore.instance.runTransaction((tx) async {
-                        tx.set(
-                          _shopRef,
-                          {
-                            'zones': {
-                              'via_he': viaHe,
-                              'trong_nha': trongNha,
-                              'vong': vong,
-                            },
-                          },
-                          SetOptions(merge: true),
-                        );
-                        _writeLog(
-                          tx,
-                          action: 'UPDATE_ZONES',
-                          target: 'Khu vực',
-                          detail:
-                              'Vỉa hè $viaHe, Trong nhà $trongNha, Võng $vong',
-                        );
-                      });
+                      await _shopRef.set({
+                        'zones': {
+                          'via_he': viaHe,
+                          'trong_nha': trongNha,
+                          'vong': vong,
+                        },
+                      }, SetOptions(merge: true));
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Đã lưu số bàn/võng.')),
+                      );
                     },
-                    child: const Text('LƯU SỐ LƯỢNG'),
+                    child: const Text('LƯU CẤU HÌNH KHU VỰC'),
                   ),
                 ),
               ],
@@ -1033,6 +974,28 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _zoneStepper(String label, int value, ValueChanged<int> onChanged) {
+    return Card(
+      child: ListTile(
+        title: Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              icon: const Icon(Icons.remove),
+              onPressed: value > 1 ? () => onChanged(value - 1) : null,
+            ),
+            Text('$value', style: const TextStyle(fontWeight: FontWeight.w900)),
+            IconButton(
+              icon: const Icon(Icons.add),
+              onPressed: value < 50 ? () => onChanged(value + 1) : null,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
