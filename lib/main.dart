@@ -569,7 +569,10 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
       });
       tx.set(
         ref,
-        {'items': >[], 'updatedAt': FieldValue.serverTimestamp()},
+        {
+          'items': >[],
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
         SetOptions(merge: true),
       );
       _writeLog(
