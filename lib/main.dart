@@ -393,11 +393,13 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
   }
 
   List> _parseItems(Object? raw) {
-    if (raw is! List) return [];
-    return raw
-        .map(_asMap)
-        .whereType>()
-        .toList();
+    if (raw is! List<dynamic>) return >[];
+    final out = >[];
+    for (final e in raw) {
+      final m = _asMap(e);
+      if (m != null) out.add(m);
+    }
+    return out;
   }
 
   void _writeLog(
