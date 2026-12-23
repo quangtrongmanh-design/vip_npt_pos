@@ -707,7 +707,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     });
   }
 
-  Future> _savePaidOrder({
+  void _savePaidOrder({
     required String channel,
     required String tableName,
     required String billCode,
@@ -719,6 +719,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     required String method,
     required int cashGiven,
     String? clearTableDocId,
+    required void Function(Map savedOrder) onSaved,
   }) async {
     final now = DateTime.now();
     final orderMap = {
@@ -751,11 +752,11 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
         tx,
         action: 'CHECKOUT',
         target: tableName,
-        detail: '$billCode • ${_vnd(total)} ($method)',
+        detail: '$billCode - ${_vnd(total)} ($method)',
         amount: total,
       );
     });
-    return orderMap;
+    onSaved(orderMap);
   }
 
   void _openOrderBuilder({
@@ -803,10 +804,10 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                 final g = (m['group'] ?? 'COFFEE').toString();
                 final name = (m['name'] ?? '').toString().toLowerCase();
                 final okGroup = selectedGroup == 'TẤT CẢ' || g == selectedGroup;
-                final okSearch = search.trim().isEmpty || name.contains(search.trim().toLowerCase());
+                final okSearch =
+                    search.trim().isEmpty || name.contains(search.trim().toLowerCase());
                 return okGroup && okSearch;
               }).toList();
-
               return Scaffold(
                 appBar: AppBar(
                   backgroundColor: const Color(0xFFFF9800),
