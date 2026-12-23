@@ -1316,13 +1316,13 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  SizedBox(
+SizedBox(
                     height: 54,
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFF9800), foregroundColor: Colors.white),
-                      onPressed: () async {
+                      onPressed: () {
                         _paymentMethod = method;
-                        final saved = await _savePaidOrder(
+                        _savePaidOrder(
                           channel: channel,
                           tableName: tableName,
                           billCode: billCode,
@@ -1334,19 +1334,21 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                           method: method,
                           cashGiven: cashGiven,
                           clearTableDocId: clearTableDocId,
+                          onSaved: (saved) {
+                            if (!ctx.mounted) return;
+                            if (method == 'Chuyển khoản') {
+                              _openVietQrScreen(
+                                order: saved,
+                                shopData: shopData,
+                                bankName: bankName,
+                                accountNo: accountNo,
+                                accountName: accountName,
+                              );
+                            } else {
+                              _openReceiptScreen(order: saved, shopData: shopData);
+                            }
+                          },
                         );
-                        if (!ctx.mounted) return;
-                        if (method == 'Chuyển khoản') {
-                          _openVietQrScreen(
-                            order: saved,
-                            shopData: shopData,
-                            bankName: bankName,
-                            accountNo: accountNo,
-                            accountName: accountName,
-                          );
-                        } else {
-                          _openReceiptScreen(order: saved, shopData: shopData);
-                        }
                       },
                       child: Text('Thanh toán - ${_vnd(total)}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
                     ),
@@ -1360,8 +1362,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     );
   }
 
-  void _openVietQrScreen({
-    required Map order,
+  void _openVietQrScreen({    required Map order,
     required Map shopData,
     required String bankName,
     required String accountNo,
