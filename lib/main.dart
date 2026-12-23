@@ -30,7 +30,7 @@ class VipNptEcosystemApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'VIP NPT - Bán Hàng',
+      title: 'Bán Hàng',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFFF9800)),
