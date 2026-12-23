@@ -339,8 +339,8 @@ class PosBoardScreen extends StatefulWidget {
 }
 
 class _PosBoardScreenState extends State<PosBoardScreen> {
-  int _navTab = 0; // 0: Trang chủ, 1: Báo cáo, 2: Kiểm soát, 3: Thiết lập
-  int _homeSection = 0; // 0: Hub, 1: Tại bàn, 2: Tại quầy
+  int _navTab = 0;
+  int _homeSection = 0;
   String _zoneId = 'via_he';
   DateTime _selectedDay = DateTime.now();
   BannerAd? _bannerAd;
@@ -460,13 +460,13 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     });
   }
 
-  Future<void> _logSimple({
+  void _logSimple({
     required String action,
     required String target,
     required String detail,
     int amount = 0,
-  }) async {
-    await _logsCol.add({
+  }) {
+    _logsCol.add({
       'action': action,
       'actor': widget.actorName,
       'target': target,
@@ -476,7 +476,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     });
   }
 
-  Future<void> _addItemToTable({
+  void _addItemToTable({
     required String zoneId,
     required int index,
     required Map item,
@@ -517,7 +517,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     });
   }
 
-  Future<void> _mutateLine({
+  void _mutateLine({
     required String zoneId,
     required int index,
     required String lineId,
@@ -576,7 +576,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     });
   }
 
-  Future<void> _checkoutTable(String zoneId, int index) async {
+  void _checkoutTable(String zoneId, int index) async {
     final ref = _tablesCol.doc('${zoneId}_$index');
     final target = _targetName(zoneId, index);
     await FirebaseFirestore.instance.runTransaction((tx) async {
@@ -617,7 +617,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     });
   }
 
-  Future<void> _checkoutCounter() async {
+  void _checkoutCounter() async {
     if (_counterCart.isEmpty) return;
     final gross = _counterCart.fold<int>(
       0,
@@ -648,115 +648,32 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
         amount: net,
       );
     });
-    setState(() {
-      _counterCart.clear();
-      _discount = 0;
-      _surcharge = 0;
-    });
+    if (mounted) {
+      setState(() {
+        _counterCart.clear();
+        _discount = 0;
+        _surcharge = 0;
+      });
+    }
   }
 
-  Future<void> _saveMenuToCloud(List menu) async {
+  void _saveMenuToCloud(List menu) async {
     await _shopRef.set({'menu': menu}, SetOptions(merge: true));
-    await _logSimple(
+    _logSimple(
       action: 'EDIT_MENU',
       target: 'Thực đơn',
       detail: 'Cập nhật ${menu.length} món trên Firestore',
     );
   }
 
-  void _openMenuManagerSheet(List currentMenu) {
-    final items = List.from(currentMenu.map((e) => Map<String, dynamic>.from(e as Map)));
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) => Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 20),
-          child: SizedBox(
-            height: 480,
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text('Quản lý thực đơn & giá', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-                    TextButton.icon(
-                      icon: const Icon(Icons.add),
-                      label: const Text('Thêm món'),
-                      onPressed: () async {
-                        final created = await _openEditDishDialog(null);
-                        if (created != null) {
-                          setSheet(() => items.add(created));
-                        }
-                      },
-                    ),
-                  ],
-                ),
-                const Divider(),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: items.length,
-                    itemBuilder: (_, i) {
-                      final m = items[i] as Map;
-                      return ListTile(
-                        dense: true,
-                        title: Text('${m['name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
-                        subtitle: Text('${m['group'] ?? 'Khác'} • ${_vnd((m['price'] as int?) ?? 0)}'),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              icon: const Icon(Icons.edit, size: 20),
-                              onPressed: () async {
-                                final updated = await _openEditDishDialog(Map<String, dynamic>.from(m));
-                                if (updated != null) {
-                                  setSheet(() => items[i] = updated);
-                                }
-                              },
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
-                              onPressed: () => setSheet(() => items.removeAt(i)),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF008A1E),
-                      foregroundColor: Colors.white,
-                    ),
-                    onPressed: () async {
-                      await _saveMenuToCloud(items);
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Đã đồng bộ thực đơn cho cả 6 máy.')),
-                      );
-                    },
-                    child: const Text('LƯU & ĐỒNG BỘ 6 MÁY', style: TextStyle(fontWeight: FontWeight.w900)),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future?> _openEditDishDialog(Map<String, dynamic>? existing) {
+  void _openEditDishDialog(
+    Map? existing,
+    void Function(Map<String, dynamic> dish) onSaved,
+  ) {
     final nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
     final groupCtrl = TextEditingController(text: existing?['group']?.toString() ?? 'Cà phê');
     final priceCtrl = TextEditingController(text: existing?['price']?.toString() ?? '15000');
-    return showDialog>(
+    showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(existing == null ? 'Thêm món mới' : 'Sửa món'),
@@ -779,7 +696,8 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
               final name = nameCtrl.text.trim();
               if (name.isEmpty) return;
               final price = int.tryParse(priceCtrl.text.trim()) ?? 0;
-              Navigator.pop(ctx, {
+              Navigator.pop(ctx);
+              onSaved({
                 'id': existing?['id'] ?? 'm_${DateTime.now().millisecondsSinceEpoch}',
                 'name': name,
                 'group': groupCtrl.text.trim().isEmpty ? 'Khác' : groupCtrl.text.trim(),
@@ -789,6 +707,89 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
             child: const Text('Xong'),
           ),
         ],
+      ),
+    );
+  }
+
+  void _openMenuManagerSheet(List currentMenu) {
+    final items = List.from(currentMenu.map((e) => Map<String, dynamic>.from(e as Map)));
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: SizedBox(
+            height: 480,
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Quản lý thực đơn & giá', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+                    TextButton.icon(
+                      icon: const Icon(Icons.add),
+                      label: const Text('Thêm món'),
+                      onPressed: () => _openEditDishDialog(
+                        null,
+                        (created) => setSheet(() => items.add(created)),
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: items.length,
+                    itemBuilder: (_, i) {
+                      final m = items[i] as Map;
+                      return ListTile(
+                        dense: true,
+                        title: Text('${m['name']}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                        subtitle: Text('${m['group'] ?? 'Khác'} • ${_vnd((m['price'] as int?) ?? 0)}'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.edit, size: 20),
+                              onPressed: () => _openEditDishDialog(
+                                m,
+                                (updated) => setSheet(() => items[i] = updated),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
+                              onPressed: () => setSheet(() => items.removeAt(i)),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF008A1E),
+                      foregroundColor: Colors.white,
+                    ),
+                    onPressed: () {
+                      _saveMenuToCloud(items);
+                      Navigator.pop(ctx);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Đã đồng bộ thực đơn cho cả 6 máy.')),
+                      );
+                    },
+                    child: const Text('LƯU & ĐỒNG BỘ 6 MÁY', style: TextStyle(fontWeight: FontWeight.w900)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -823,14 +824,13 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                       label: const Text('In phiếu'),
                       onPressed: items.isEmpty
                           ? null
-                          : () async {
-                              await _logSimple(
+                          : () {
+                              _logSimple(
                                 action: 'REPRINT',
                                 target: _targetName(zoneId, index),
                                 detail: 'In lại phiếu bếp/tạm tính (${_vnd(total)})',
                                 amount: total,
                               );
-                              if (!ctx.mounted) return;
                               ScaffoldMessenger.of(context).showSnackBar(
                                 const SnackBar(content: Text('Đã ghi log in phiếu (chưa ghép máy in vật lý).')),
                               );
@@ -918,9 +918,9 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                       ),
                       onPressed: items.isEmpty
                           ? null
-                          : () async {
-                              await _checkoutTable(zoneId, index);
-                              if (ctx.mounted) Navigator.pop(ctx);
+                          : () {
+                              _checkoutTable(zoneId, index);
+                              Navigator.pop(ctx);
                             },
                       child: const Text('THANH TOÁN'),
                     ),
@@ -936,7 +936,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final titles = ['VIP NPT • ${widget.modeLabel}', 'Báo cáo & Chi tiết ngày', 'Kiểm soát & Lịch sử', 'Thiết lập'];
+    final titles = ['Bán Hàng • ${widget.modeLabel}', 'Báo cáo & Chi tiết ngày', 'Kiểm soát & Lịch sử', 'Thiết lập'];
     return Scaffold(
       appBar: AppBar(
         backgroundColor: const Color(0xFFFF9800),
@@ -1246,14 +1246,13 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                         icon: const Icon(Icons.print),
                         onPressed: _counterCart.isEmpty
                             ? null
-                            : () async {
-                                await _logSimple(
+                            : () {
+                                _logSimple(
                                   action: 'REPRINT',
                                   target: 'Tại quầy',
                                   detail: 'In lại phiếu quầy (${_vnd(net)})',
                                   amount: net,
                                 );
-                                if (!mounted) return;
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(content: Text('Đã ghi log in phiếu.')),
                                 );
@@ -1284,7 +1283,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
       stream: _ordersCol.orderBy('createdAt', descending: true).limit(300).snapshots(),
       builder: (context, snap) {
         final docs = snap.data?.docs ?? const [];
-        final dayOrders = >[];
+        final dayOrders = [];
         for (final d in docs) {
           final m = _asMap(d.data());
           if (m == null) continue;
@@ -1298,12 +1297,13 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
         }
 
         int gross = 0, discount = 0, surcharge = 0, net = 0;
-        final byShift = <String, int>{'Ca sáng': 0, 'Ca chiều': 0, 'Ca tối': 0};
-        final byActor = <String, int>{};
-        final byItemRev = <String, int>{};
-        final byItemQty = <String, int>{};
+        final byShift = {'Ca sáng': 0, 'Ca chiều': 0, 'Ca tối': 0};
+        final byActor = {};
+        final byItemRev = {};
+        final byItemQty = {};
 
-        for (final o in dayOrders) {
+        for (final rawO in dayOrders) {
+          final o = rawO as Map;
           final g = (o['gross'] as int?) ?? ((o['total'] as int?) ?? 0);
           final disc = (o['discount'] as int?) ?? 0;
           final sur = (o['surcharge'] as int?) ?? 0;
@@ -1314,22 +1314,23 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
           net += t;
 
           final sh = (o['shift'] as String?) ?? 'Ca tối';
-          byShift[sh] = (byShift[sh] ?? 0) + t;
+          byShift[sh] = ((byShift[sh] as int?) ?? 0) + t;
 
           final actor = (o['paidBy'] as String?) ?? 'Máy 1';
-          byActor[actor] = (byActor[actor] ?? 0) + t;
+          byActor[actor] = ((byActor[actor] as int?) ?? 0) + t;
 
           for (final it in _parseItems(o['items'])) {
-            final name = (it['name'] as String?) ?? 'Món';
-            final qty = (it['qty'] as int?) ?? 1;
-            final price = (it['price'] as int?) ?? 0;
-            byItemRev[name] = (byItemRev[name] ?? 0) + (price * qty);
-            byItemQty[name] = (byItemQty[name] ?? 0) + qty;
+            final item = it as Map;
+            final name = (item['name'] as String?) ?? 'Món';
+            final qty = (item['qty'] as int?) ?? 1;
+            final price = (item['price'] as int?) ?? 0;
+            byItemRev[name] = ((byItemRev[name] as int?) ?? 0) + (price * qty);
+            byItemQty[name] = ((byItemQty[name] as int?) ?? 0) + qty;
           }
         }
 
         final topItems = byItemRev.entries.toList()
-          ..sort((a, b) => b.value.compareTo(a.value));
+          ..sort((a, b) => ((b.value as int?) ?? 0).compareTo((a.value as int?) ?? 0));
 
         return ListView(
           padding: const EdgeInsets.all(12),
@@ -1382,7 +1383,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text('Ca làm việc', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
-                    for (final e in byShift.entries) _kv(e.key, _vnd(e.value)),
+                    for (final e in byShift.entries) _kv(e.key, _vnd((e.value as int?) ?? 0)),
                   ],
                 ),
               ),
@@ -1395,7 +1396,7 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                   children: [
                     const Text('Nhân viên / Thiết bị', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
                     if (byActor.isEmpty) const Text('Chưa có đơn.'),
-                    for (final e in byActor.entries) _kv(e.key, _vnd(e.value)),
+                    for (final e in byActor.entries) _kv('${e.key}', _vnd((e.value as int?) ?? 0)),
                   ],
                 ),
               ),
@@ -1413,8 +1414,8 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        title: Text(e.key, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        trailing: Text('${_vnd(e.value)}  •  SL ${byItemQty[e.key] ?? 0}'),
+                        title: Text('${e.key}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        trailing: Text('${_vnd((e.value as int?) ?? 0)}  •  SL ${byItemQty[e.key] ?? 0}'),
                       ),
                   ],
                 ),
@@ -1499,10 +1500,10 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
     );
   }
 
-  Widget _buildSettings(Map<String, int> counts, List menu) {
-    int viaHe = counts['via_he'] ?? 6;
-    int trongNha = counts['trong_nha'] ?? 6;
-    int vong = counts['vong'] ?? 6;
+  Widget _buildSettings(Map counts, List menu) {
+    int viaHe = (counts['via_he'] as int?) ?? 6;
+    int trongNha = (counts['trong_nha'] as int?) ?? 6;
+    int vong = (counts['vong'] as int?) ?? 6;
     return StatefulBuilder(
       builder: (context, setLocal) => ListView(
         padding: const EdgeInsets.all(14),
@@ -1531,12 +1532,11 @@ class _PosBoardScreenState extends State<PosBoardScreen> {
           const SizedBox(height: 10),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF3E1800), foregroundColor: Colors.white),
-            onPressed: () async {
-              await _shopRef.set({
+            onPressed: () {
+              _shopRef.set({
                 'zones': {'via_he': viaHe, 'trong_nha': trongNha, 'vong': vong},
                 'menu': menu,
               }, SetOptions(merge: true));
-              if (!context.mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Đã lưu sơ đồ khu vực.')));
             },
             child: const Text('LƯU CẤU HÌNH KHU VỰC'),
