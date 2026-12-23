@@ -463,14 +463,69 @@ class _VipPosShellState extends State<VipPosShell> {
       });
     });
     if (!mounted) return;
-    _openReceiptSheet(
-      billCode: code,
-      tableName: '${_zoneTitle(zoneId)} - ${_unitTitle(zoneId)} $idx',
-      items: items,
-      total: total,
-      method: _paymentMethod,
-      shopData: shopData,
-    );
+    String _fmtDateTime(Object? ts) {
+    DateTime dt = DateTime.now();
+    if (ts is Timestamp) dt = ts.toDate();
+    final dd = dt.day.toString().padLeft(2, '0');
+    final mm = dt.month.toString().padLeft(2, '0');
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final min = dt.minute.toString().padLeft(2, '0');
+    return '$dd-$mm-${dt.year} $hh:$min';
+  }
+
+  String _safeBillCode(Map o) {
+    final raw = o['billCode'];
+    if (raw != null &&
+        raw.toString().trim().isNotEmpty &&
+        raw.toString() != 'null') {
+      return raw.toString();
+    }
+    final id = (o['_id'] ?? '').toString();
+    return id.isEmpty
+        ? 'BH00000'
+        : 'BH${id.substring(0, id.length >= 5 ? 5 : id.length).toUpperCase()}';
+  }
+
+  String _buildReceiptText({
+    required String billCode,
+    required String tableName,
+    required String createdAtText,
+    required String cashier,
+    required List items,
+    required int total,
+    required int cashGiven,
+    required String method,
+    required Map shopData,
+  }) {
+    final name = (shopData['shopName'] ?? 'Vip coffee').toString();
+    final addr =
+        (shopData['shopAddress'] ?? 'ấp Thắng Lợi, Vĩnh Tuy, An Giang')
+            .toString();
+    final phone = (shopData['shopPhone'] ?? '081 9914199').toString();
+    final b = StringBuffer();
+    b.writeln(name);
+    b.writeln(addr);
+    b.writeln(phone);
+    b.writeln('Phiếu Thanh Toán');
+    b.writeln('Số phiếu $billCode');
+    b.writeln('Ngày tạo: $createdAtText');
+    b.writeln('T.Ngân: $cashier | $tableName');
+    b.writeln('--------------------------------');
+    int totalQty = 0;
+    for (final raw in items) {
+      if (raw is! Map) continue;
+      final q = (raw['qty'] as int?) ?? 1;
+      final p = (raw['price'] as int?) ?? 0;
+      totalQty += q;
+      b.writeln('${raw['name']}  x$q  ${_vnd(p * q)}');
+    }
+    b.writeln('--------------------------------');
+    b.writeln('Tổng SL món: $totalQty');
+    b.writeln('Thành tiền: ${_vnd(total)}');
+    b.writeln('Tổng thanh toán: ${_vnd(total)}');
+    b.writeln('+ $method: ${_vnd(total)}');
+    b.writeln('Tiền khách đưa: ${_vnd(cashGiven)}');
+    return b.toString();
   }
 
   void _openReceiptSheet({
@@ -480,75 +535,287 @@ class _VipPosShellState extends State<VipPosShell> {
     required int total,
     required String method,
     required Map shopData,
+    Object? createdAt,
+    String? cashier,
+    int? cashGiven,
   }) {
-    final b = StringBuffer();
-    b.writeln('VIP COFFEE • Ấp Thắng Lợi, Vĩnh Tuy, An Giang');
-    b.writeln('PHIẾU THANH TOÁN: $billCode | $tableName');
-    b.writeln('Thu ngân: ${widget.actorName} | $method');
-    b.writeln('--------------------------------');
-    for (final raw in items) {
-      final m = raw as Map;
-      final q = (m['qty'] as int?) ?? 1;
-      final p = (m['price'] as int?) ?? 0;
-      b.writeln('${m['name']} x$q = ${_vnd(p * q)}');
-    }
-    b.writeln('--------------------------------');
-    b.writeln('TỔNG: ${_vnd(total)}');
-    final text = b.toString();
+    final cleanCode =
+        (billCode.isEmpty || billCode == 'null') ? 'BH00000' : billCode;
+    final cleanTable = (tableName.isEmpty || tableName == 'null')
+        ? 'Tại cửa hàng'
+        : tableName;
+    final cleanCashier = (cashier == null || cashier.isEmpty || cashier == 'null')
+        ? widget.actorName
+        : cashier;
+    final dateText = _fmtDateTime(createdAt);
+    final given = cashGiven ?? total;
+    final shopName = (shopData['shopName'] ?? 'Vip coffee').toString();
+    final shopAddr =
+        (shopData['shopAddress'] ?? 'ấp Thắng Lợi, Vĩnh Tuy, An Giang')
+            .toString();
+    final shopPhone = (shopData['shopPhone'] ?? '081 9914199').toString();
 
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('IN HÓA ĐƠN BÁN LẺ',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              color: Colors.white,
-              child: SelectableText(text,
-                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12)),
-            ),
-            const SizedBox(height: 10),
-            Row(
+    int totalQty = 0;
+    final parsed = [];
+    for (final raw in items) {
+      if (raw is! Map) continue;
+      final q = (raw['qty'] as int?) ?? 1;
+      final p = (raw['price'] as int?) ?? 0;
+      totalQty += q;
+      parsed.add({
+        'name': (raw['name'] ?? 'Món').toString(),
+        'qty': q,
+        'lineTotal': p * q,
+      });
+    }
+
+    final text = _buildReceiptText(
+      billCode: cleanCode,
+      tableName: cleanTable,
+      createdAtText: dateText,
+      cashier: cleanCashier,
+      items: items,
+      total: total,
+      cashGiven: given,
+      method: method,
+      shopData: shopData,
+    );
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (ctx) => Scaffold(
+          backgroundColor: Colors.white,
+          appBar: AppBar(
+            backgroundColor: const Color(0xFFFF9800),
+            foregroundColor: Colors.white,
+            title: const Text('Hóa đơn',
+                style: TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          body: SafeArea(
+            child: Column(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
-                    icon: const Icon(Icons.copy),
-                    label: const Text('Copy'),
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: text));
-                      Navigator.pop(ctx);
-                    },
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
+                    children: [
+                      Text(shopName,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 24, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text(shopAddr,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 16, color: Colors.black87)),
+                      Text(shopPhone,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 15, color: Colors.black87)),
+                      const SizedBox(height: 14),
+                      const Text('Phiếu Thanh Toán',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontSize: 22, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text('Số phiếu $cleanCode',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 16, color: Colors.black87)),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Ngày tạo',
+                              style: TextStyle(fontSize: 16)),
+                          Text(dateText, style: const TextStyle(fontSize: 16)),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('T.Ngân: $cleanCashier',
+                              style: const TextStyle(fontSize: 16)),
+                          Text(cleanTable,
+                              style: const TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      const Row(
+                        children: [
+                          Expanded(
+                              flex: 5,
+                              child: Text('Tên:',
+                                  style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700))),
+                          Expanded(
+                              flex: 2,
+                              child: Text('Sl:',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700))),
+                          Expanded(
+                              flex: 3,
+                              child: Text('Tổng:',
+                                  textAlign: TextAlign.right,
+                                  style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700))),
+                        ],
+                      ),
+                      const Divider(thickness: 1.2, color: Colors.black54),
+                      for (final row in parsed) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                  flex: 5,
+                                  child: Text('${(row as Map)['name']}',
+                                      style: const TextStyle(fontSize: 16))),
+                              Expanded(
+                                  flex: 2,
+                                  child: Text('${row['qty']}',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(fontSize: 16))),
+                              Expanded(
+                                  flex: 3,
+                                  child: Text(
+                                      _vnd((row['lineTotal'] as int?) ?? 0),
+                                      textAlign: TextAlign.right,
+                                      style: const TextStyle(fontSize: 16))),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const Divider(thickness: 1.2, color: Colors.black54),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Tổng SL món',
+                              style: TextStyle(fontSize: 16)),
+                          Text('$totalQty',
+                              style: const TextStyle(fontSize: 16)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Thành tiền',
+                              style: TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w800)),
+                          Text(_vnd(total),
+                              style: const TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w800)),
+                        ],
+                      ),
+                      const Divider(thickness: 1.2, color: Colors.black54),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Tổng thanh toán',
+                              style: TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w800)),
+                          Text(_vnd(total),
+                              style: const TextStyle(
+                                  fontSize: 17, fontWeight: FontWeight.w800)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('+ $method',
+                              style: const TextStyle(fontSize: 16)),
+                          Text(_vnd(total),
+                              style: const TextStyle(fontSize: 16)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Tiền khách đưa',
+                              style: TextStyle(fontSize: 16)),
+                          Text(_vnd(given),
+                              style: const TextStyle(fontSize: 16)),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFFFF9800),
-                        foregroundColor: Colors.white),
-                    icon: const Icon(Icons.print),
-                    label: const Text('In lại'),
-                    onPressed: () {
-                      _logsCol.add({
-                        'action': 'REPRINT',
-                        'actor': widget.actorName,
-                        'target': billCode,
-                        'detail': 'In lại hóa đơn ${_vnd(total)}',
-                        'createdAt': FieldValue.serverTimestamp(),
-                      });
-                      Navigator.pop(ctx);
-                    },
+                Container(
+                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border:
+                        Border(top: BorderSide(color: Colors.grey.shade200)),
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.share,
+                            color: Color(0xFFFF9800), size: 28),
+                        tooltip: 'Copy hóa đơn',
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: text));
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(
+                                content: Text('Đã copy nội dung hóa đơn.')),
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        icon: const Icon(Icons.print,
+                            color: Color(0xFFFF9800), size: 30),
+                        tooltip: 'Ghi log in lại',
+                        onPressed: () {
+                          _logsCol.add({
+                            'action': 'REPRINT',
+                            'actor': widget.actorName,
+                            'target': cleanCode,
+                            'detail':
+                                'In lại hóa đơn $cleanCode (${_vnd(total)})',
+                            'createdAt': FieldValue.serverTimestamp(),
+                          });
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(
+                                content: Text('Đã ghi log in lại hóa đơn.')),
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: SizedBox(
+                          height: 50,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFFF9800),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: () =>
+                                Navigator.of(ctx).popUntil((r) => r.isFirst),
+                            child: const Text('Tạo đơn mới',
+                                style: TextStyle(
+                                    fontSize: 17, fontWeight: FontWeight.w800)),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
-          ],
+          ),
         ),
       ),
     );
