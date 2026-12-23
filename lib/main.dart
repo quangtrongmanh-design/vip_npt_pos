@@ -162,7 +162,6 @@ class _VipPosShellState extends State<VipPosShell> {
   int _homeMode = 0; // 0: Hub, 1: Sơ đồ bàn xanh, 2: Tại quầy
   String _zoneId = 'via_he';
   String _selectedGroup = 'COFFEE';
-  String _search = '';
   String _policy = 'Tại cửa hàng';
   String _paymentMethod = 'Tiền mặt';
   DateTime _day = DateTime.now();
@@ -341,7 +340,10 @@ class _VipPosShellState extends State<VipPosShell> {
 
   List _parseItems(Object? raw) {
     if (raw is! List) return const [];
-    return raw.where((e) => e is Map).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    return raw
+        .where((e) => e is Map)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
   }
 
   String _vnd(int n) {
@@ -355,6 +357,29 @@ class _VipPosShellState extends State<VipPosShell> {
     return '${neg ? '-' : ''}${b.toString()}đ';
   }
 
+  String _fmtDateTime(Object? ts) {
+    DateTime dt = DateTime.now();
+    if (ts is Timestamp) dt = ts.toDate();
+    final dd = dt.day.toString().padLeft(2, '0');
+    final mm = dt.month.toString().padLeft(2, '0');
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final min = dt.minute.toString().padLeft(2, '0');
+    return '$dd-$mm-${dt.year} $hh:$min';
+  }
+
+  String _safeBillCode(Map o) {
+    final raw = o['billCode'];
+    if (raw != null &&
+        raw.toString().trim().isNotEmpty &&
+        raw.toString() != 'null') {
+      return raw.toString();
+    }
+    final id = (o['_id'] ?? '').toString();
+    return id.isEmpty
+        ? 'BH00000'
+        : 'BH${id.substring(0, id.length >= 5 ? 5 : id.length).toUpperCase()}';
+  }
+
   String _zoneTitle(String id) =>
       id == 'trong_nha' ? 'Trong nhà' : (id == 'vong' ? 'VÕNG' : 'Vỉa hè');
   String _unitTitle(String id) => id == 'vong' ? 'Võng' : 'Bàn';
@@ -366,7 +391,7 @@ class _VipPosShellState extends State<VipPosShell> {
   }
 
   void _addItemToTable(String zoneId, int idx, Map item) async {
-    final ref = _tablesCol.doc('${zoneId}_${idx}');
+    final ref = _tablesCol.doc('${zoneId}_$idx');
     await FirebaseFirestore.instance.runTransaction((tx) async {
       final snap = await tx.get(ref);
       final data = _asMap(snap.data()) ?? {};
@@ -403,7 +428,7 @@ class _VipPosShellState extends State<VipPosShell> {
   }
 
   void _removeOneFromTable(String zoneId, int idx, String id) async {
-    final ref = _tablesCol.doc('${zoneId}_${idx}');
+    final ref = _tablesCol.doc('${zoneId}_$idx');
     await FirebaseFirestore.instance.runTransaction((tx) async {
       final snap = await tx.get(ref);
       final items = List.from(_parseItems(_asMap(snap.data())?['items']));
@@ -445,13 +470,14 @@ class _VipPosShellState extends State<VipPosShell> {
         'tableName': '${_zoneTitle(zoneId)} - ${_unitTitle(zoneId)} $idx',
         'items': items,
         'total': total,
+        'cashGiven': total,
         'totalCost': totalCost,
         'profit': total - totalCost,
         'paymentMethod': _paymentMethod,
         'paidBy': widget.actorName,
         'createdAt': FieldValue.serverTimestamp(),
       });
-      tx.set(_tablesCol.doc('${zoneId}_${idx}'),
+      tx.set(_tablesCol.doc('${zoneId}_$idx'),
           {'items': [], 'updatedAt': FieldValue.serverTimestamp()},
           SetOptions(merge: true));
       tx.set(_logsCol.doc(), {
@@ -463,27 +489,16 @@ class _VipPosShellState extends State<VipPosShell> {
       });
     });
     if (!mounted) return;
-    String _fmtDateTime(Object? ts) {
-    DateTime dt = DateTime.now();
-    if (ts is Timestamp) dt = ts.toDate();
-    final dd = dt.day.toString().padLeft(2, '0');
-    final mm = dt.month.toString().padLeft(2, '0');
-    final hh = dt.hour.toString().padLeft(2, '0');
-    final min = dt.minute.toString().padLeft(2, '0');
-    return '$dd-$mm-${dt.year} $hh:$min';
-  }
-
-  String _safeBillCode(Map o) {
-    final raw = o['billCode'];
-    if (raw != null &&
-        raw.toString().trim().isNotEmpty &&
-        raw.toString() != 'null') {
-      return raw.toString();
-    }
-    final id = (o['_id'] ?? '').toString();
-    return id.isEmpty
-        ? 'BH00000'
-        : 'BH${id.substring(0, id.length >= 5 ? 5 : id.length).toUpperCase()}';
+    _openReceiptSheet(
+      billCode: code,
+      tableName: '${_zoneTitle(zoneId)} - ${_unitTitle(zoneId)} $idx',
+      items: items,
+      total: total,
+      method: _paymentMethod,
+      shopData: shopData,
+      cashier: widget.actorName,
+      cashGiven: total,
+    );
   }
 
   String _buildReceiptText({
@@ -544,9 +559,10 @@ class _VipPosShellState extends State<VipPosShell> {
     final cleanTable = (tableName.isEmpty || tableName == 'null')
         ? 'Tại cửa hàng'
         : tableName;
-    final cleanCashier = (cashier == null || cashier.isEmpty || cashier == 'null')
-        ? widget.actorName
-        : cashier;
+    final cleanCashier =
+        (cashier == null || cashier.isEmpty || cashier == 'null')
+            ? widget.actorName
+            : cashier;
     final dateText = _fmtDateTime(createdAt);
     final given = cashGiven ?? total;
     final shopName = (shopData['shopName'] ?? 'Vip coffee').toString();
@@ -837,7 +853,7 @@ class _VipPosShellState extends State<VipPosShell> {
       MaterialPageRoute(
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setLocal) => StreamBuilder<DocumentSnapshot>(
-            stream: _tablesCol.doc('${zoneId}_${idx}').snapshots(),
+            stream: _tablesCol.doc('${zoneId}_$idx').snapshots(),
             builder: (ctx, snap) {
               final items = _parseItems(_asMap(snap.data?.data())?['items']);
               int totalQty = 0;
@@ -866,7 +882,8 @@ class _VipPosShellState extends State<VipPosShell> {
                 appBar: AppBar(
                   backgroundColor: const Color(0xFFFF9800),
                   foregroundColor: Colors.white,
-                  title: Text('${_unitTitle(zoneId)} $idx • ${_zoneTitle(zoneId)}',
+                  title: Text(
+                      '${_unitTitle(zoneId)} $idx • ${_zoneTitle(zoneId)}',
                       style: const TextStyle(fontWeight: FontWeight.w900)),
                 ),
                 body: Column(
@@ -1147,7 +1164,8 @@ class _VipPosShellState extends State<VipPosShell> {
       child: Column(
         children: [
           Icon(icon, color: Colors.black54, size: 22),
-          Text(label, style: const TextStyle(fontSize: 10, color: Colors.black54)),
+          Text(label,
+              style: const TextStyle(fontSize: 10, color: Colors.black54)),
         ],
       ),
     );
@@ -1255,8 +1273,7 @@ class _VipPosShellState extends State<VipPosShell> {
                     final nextG = List.from(groups);
                     if (!nextG.contains(g)) nextG.add(g);
                     _shopRef.set(
-                        {'menu': next, 'groups': nextG},
-                        SetOptions(merge: true));
+                        {'menu': next, 'groups': nextG}, SetOptions(merge: true));
                     Navigator.pop(ctx);
                   },
                   child: const Text('CẬP NHẬT'),
@@ -1328,13 +1345,15 @@ class _VipPosShellState extends State<VipPosShell> {
     b.writeln('\nLoai,Ma,NoiDung,SoTien');
     for (final raw in orders) {
       final o = raw as Map;
-      b.writeln('BAN_LE,${o['billCode']},"${o['tableName']}",${o['total'] ?? 0}');
+      b.writeln(
+          'BAN_LE,${_safeBillCode(o)},"${o['tableName']}",${o['total'] ?? 0}');
     }
     for (final raw in purchases) {
       final p = raw as Map;
-      b.writeln('NHAP_KHO,${p['poCode']},"${p['supplier']} - ${p['itemName']}",${p['total'] ?? 0}');
+      b.writeln(
+          'NHAP_KHO,${p['poCode']},"${p['supplier']} - ${p['itemName']}",${p['total'] ?? 0}');
     }
-    Clipboard.setData(ClipboardData(text: base64Encode(utf8.encode(b.toString())).isEmpty ? b.toString() : b.toString()));
+    Clipboard.setData(ClipboardData(text: utf8.decode(utf8.encode(b.toString()))));
     ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Đã copy CSV UTF-8 BOM để dán Excel.')));
   }
@@ -1397,8 +1416,8 @@ class _VipPosShellState extends State<VipPosShell> {
                   'revenue': (e.value as int?) ?? 0,
                   'cost': (costMap[e.key] as int?) ?? 0,
                 }
-            ]..sort((a, b) =>
-                ((b['revenue'] as int?) ?? 0).compareTo((a['revenue'] as int?) ?? 0));
+            ]..sort((a, b) => ((b['revenue'] as int?) ?? 0)
+                .compareTo((a['revenue'] as int?) ?? 0));
 
             return StreamBuilder<QuerySnapshot>(
               stream: _purchasesCol
@@ -1418,14 +1437,16 @@ class _VipPosShellState extends State<VipPosShell> {
                 Widget body;
                 if (_bottomTab == 0) {
                   if (_homeMode == 0) {
-                    body = _hubView(menu, groups, dayOrders, dayPurchases, itemStats);
+                    body = _hubView(
+                        menu, groups, dayOrders, dayPurchases, itemStats);
                   } else if (_homeMode == 1) {
                     body = _greenTablesView(counts, menu, groups, shopData);
                   } else {
                     body = _counterView(menu, shopData);
                   }
                 } else if (_bottomTab == 1) {
-                  body = _reportPieView(netSales, totalImport, itemStats, dayPurchases);
+                  body = _reportPieView(
+                      netSales, totalImport, itemStats, dayPurchases);
                 } else if (_bottomTab == 2) {
                   body = _controlView(dayOrders, dayPurchases, shopData);
                 } else {
@@ -1497,7 +1518,8 @@ class _VipPosShellState extends State<VipPosShell> {
     );
   }
 
-  Widget _hubView(List menu, List groups, List orders, List purchases, List itemStats) {
+  Widget _hubView(
+      List menu, List groups, List orders, List purchases, List itemStats) {
     return Padding(
       padding: const EdgeInsets.all(14),
       child: GridView.count(
@@ -1580,12 +1602,13 @@ class _VipPosShellState extends State<VipPosShell> {
                   Text('Đang trống $emptySlots',
                       style: const TextStyle(fontWeight: FontWeight.w700)),
                   const SizedBox(width: 14),
-                  _zoneChip('via_he', 'Vỉa hè', '$busyViaHe/${counts['via_he']}'),
+                  _zoneChip(
+                      'via_he', 'Vỉa hè', '$busyViaHe/${counts['via_he']}'),
                   const SizedBox(width: 10),
                   _zoneChip('vong', 'VÕNG', '$busyVong/${counts['vong']}'),
                   const SizedBox(width: 10),
-                  _zoneChip(
-                      'trong_nha', 'Trong nhà', '$busyNha/${counts['trong_nha']}'),
+                  _zoneChip('trong_nha', 'Trong nhà',
+                      '$busyNha/${counts['trong_nha']}'),
                 ],
               ),
             ),
@@ -1795,6 +1818,7 @@ class _VipPosShellState extends State<VipPosShell> {
                           'tableName': 'Quầy / Mang đi',
                           'items': items,
                           'total': sum,
+                          'cashGiven': sum,
                           'paymentMethod': _paymentMethod,
                           'paidBy': widget.actorName,
                           'createdAt': FieldValue.serverTimestamp(),
@@ -1802,12 +1826,15 @@ class _VipPosShellState extends State<VipPosShell> {
                         setState(() => _counterCart.clear());
                         if (!mounted) return;
                         _openReceiptSheet(
-                            billCode: code,
-                            tableName: 'Quầy',
-                            items: items,
-                            total: sum,
-                            method: _paymentMethod,
-                            shopData: shopData);
+                          billCode: code,
+                          tableName: 'Quầy',
+                          items: items,
+                          total: sum,
+                          method: _paymentMethod,
+                          shopData: shopData,
+                          cashier: widget.actorName,
+                          cashGiven: sum,
+                        );
                       },
                 child: const Text('Thanh toán'),
               ),
@@ -1864,7 +1891,8 @@ class _VipPosShellState extends State<VipPosShell> {
                 Text(
                     'Doanh thu: ${_vnd(netSales)} • Giá vốn: ${_vnd(sumCost)} • Lợi nhuận: ${_vnd(profit)} • Nhập kho: ${_vnd(totalImport)}',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700)),
               ],
             ),
           ),
@@ -1929,26 +1957,34 @@ class _VipPosShellState extends State<VipPosShell> {
         for (final raw in orders) ...[
           Builder(builder: (_) {
             final o = raw as Map;
+            final code = _safeBillCode(o);
             return Card(
               child: ListTile(
-                title: Text('${o['billCode']} • ${_vnd((o['total'] as int?) ?? 0)}'),
+                title: Text('$code • ${_vnd((o['total'] as int?) ?? 0)}'),
                 subtitle: Text('${o['tableName']} • ${o['paymentMethod']}'),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     IconButton(
-                        icon: const Icon(Icons.print),
-                        onPressed: () => _openReceiptSheet(
-                            billCode: (o['billCode'] ?? 'BH').toString(),
-                            tableName: (o['tableName'] ?? '').toString(),
-                            items: _parseItems(o['items']),
-                            total: (o['total'] as int?) ?? 0,
-                            method: (o['paymentMethod'] ?? 'Tiền mặt').toString(),
-                            shopData: shopData)),
+                      icon: const Icon(Icons.print),
+                      onPressed: () => _openReceiptSheet(
+                        billCode: code,
+                        tableName: (o['tableName'] ?? 'Tại cửa hàng').toString(),
+                        items: _parseItems(o['items']),
+                        total: (o['total'] as int?) ?? 0,
+                        method: (o['paymentMethod'] ?? 'Tiền mặt').toString(),
+                        shopData: shopData,
+                        createdAt: o['createdAt'],
+                        cashier: o['paidBy']?.toString(),
+                        cashGiven:
+                            (o['cashGiven'] as int?) ?? ((o['total'] as int?) ?? 0),
+                      ),
+                    ),
                     IconButton(
-                        icon: const Icon(Icons.delete_outline, color: Colors.red),
-                        onPressed: () =>
-                            _ordersCol.doc(o['_id'].toString()).delete()),
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      onPressed: () =>
+                          _ordersCol.doc(o['_id'].toString()).delete(),
+                    ),
                   ],
                 ),
               ),
@@ -1966,9 +2002,10 @@ class _VipPosShellState extends State<VipPosShell> {
                 title: Text('${p['poCode']} • ${_vnd((p['total'] as int?) ?? 0)}'),
                 subtitle: Text('${p['supplier']} • ${p['itemName']}'),
                 trailing: IconButton(
-                    icon: const Icon(Icons.delete_outline, color: Colors.red),
-                    onPressed: () =>
-                        _purchasesCol.doc(p['_id'].toString()).delete()),
+                  icon: const Icon(Icons.delete_outline, color: Colors.red),
+                  onPressed: () =>
+                      _purchasesCol.doc(p['_id'].toString()).delete(),
+                ),
               ),
             );
           }),
@@ -1977,7 +2014,8 @@ class _VipPosShellState extends State<VipPosShell> {
     );
   }
 
-  Widget _settingsView(List menu, List groups, Map shopData, Map<String, int> counts) {
+  Widget _settingsView(
+      List menu, List groups, Map shopData, Map<String, int> counts) {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
@@ -2021,8 +2059,9 @@ class _VipPosShellState extends State<VipPosShell> {
                 subtitle: Text(
                     'Bán: ${_vnd((m['price'] as int?) ?? 0)} • Vốn: ${_vnd((m['cost'] as int?) ?? 0)} • Nhập: ${_vnd((m['importPrice'] as int?) ?? 0)}'),
                 trailing: IconButton(
-                    icon: const Icon(Icons.edit),
-                    onPressed: () => _openProductSheet(menu, groups, m)),
+                  icon: const Icon(Icons.edit),
+                  onPressed: () => _openProductSheet(menu, groups, m),
+                ),
               ),
             );
           }),
