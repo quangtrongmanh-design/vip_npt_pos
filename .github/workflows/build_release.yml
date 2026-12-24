@@ -21,6 +21,28 @@ jobs:
           channel: 'stable'
 
       - run: flutter pub get
+
+      - name: Fix stripped Dart generics in lib/main.dart
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+          import re
+
+          path = Path("lib/main.dart")
+          text = path.read_text(encoding="utf-8")
+          m = "Map<String, dynamic>"
+
+          text = re.sub(r"List>\s*\.from\(", f"List<{m}>.from(", text)
+          text = re.sub(r"final\s+_counterCart\s*=\s*>\[\];", f"final _counterCart = <{m}>[];", text)
+          text = re.sub(r"List>\s+_parseItems\(", f"List<{m}> _parseItems(", text)
+          text = re.sub(r"required\s+List>\s+items,", f"required List<{m}> items,", text)
+          text = re.sub(r"final\s+parsed\s*=\s*>\[\];", f"final parsed = <{m}>[];", text)
+          text = re.sub(r"final\s+dayOrders\s*=\s*>\[\];", f"final dayOrders = <{m}>[];", text)
+          text = re.sub(r"final\s+dayPurchases\s*=\s*>\[\];", f"final dayPurchases = <{m}>[];", text)
+
+          path.write_text(text, encoding="utf-8")
+          EOF
+
       - run: flutter build appbundle --release
 
       - uses: actions/upload-artifact@v4
