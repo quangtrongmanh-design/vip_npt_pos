@@ -13,6 +13,9 @@ dependencies:
   cloud_firestore: ^5.5.0
   shared_preferences: ^2.3.3
   google_mobile_ads: ^5.2.0
+  excel: ^4.0.6
+  path_provider: ^2.1.5
+  share_plus: ^10.1.2
 
 dev_dependencies:
   flutter_test:
