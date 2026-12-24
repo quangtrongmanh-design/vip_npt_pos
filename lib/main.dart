@@ -1,11 +1,14 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:excel/excel.dart' as xls;
+import 'package:file_picker/file_picker.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,6 +32,45 @@ class AdIds {
       : 'ca-app-pub-3940256099942544/2934735716';
 }
 
+Widget _fallbackCafeIcon(double size) {
+  return Container(
+    color: const Color(0xFFFFF3E0),
+    child: Icon(Icons.local_cafe, size: size, color: const Color(0xFF3E1800)),
+  );
+}
+
+Widget _buildDishImage(String raw, {double iconSize = 46}) {
+  final src = raw.trim();
+  if (src.startsWith('data:image')) {
+    final comma = src.indexOf(',');
+    if (comma > 0) {
+      try {
+        final bytes = base64Decode(src.substring(comma + 1));
+        return Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => _fallbackCafeIcon(iconSize),
+        );
+      } catch (_) {}
+    }
+  }
+  if (src.startsWith('http://') || src.startsWith('https://')) {
+    return Image.network(
+      src,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => _fallbackCafeIcon(iconSize),
+    );
+  }
+  if (src.isNotEmpty && File(src).existsSync()) {
+    return Image.file(
+      File(src),
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => _fallbackCafeIcon(iconSize),
+    );
+  }
+  return _fallbackCafeIcon(iconSize);
+}
+
 class BanHangApp extends StatelessWidget {
   const BanHangApp({super.key});
 
@@ -43,7 +85,7 @@ class BanHangApp extends StatelessWidget {
         useMaterial3: true,
       ),
       home: _initError == null
-          ? const GateScreen()
+          ? const _StartupGate()
           : Scaffold(
               body: Center(
                 child: Padding(
@@ -56,6 +98,70 @@ class BanHangApp extends StatelessWidget {
   }
 }
 
+class _StartupGate extends StatefulWidget {
+  const _StartupGate();
+
+  @override
+  State<_StartupGate> createState() => _StartupGateState();
+}
+
+class _StartupGateState extends State<_StartupGate> {
+  Widget? _target;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolveSession();
+  }
+
+  Future<void> _resolveSession() async {
+    final p = await SharedPreferences.getInstance();
+    final shop = (p.getString('shop_code') ?? '').trim();
+    final actor = (p.getString('actor_name') ?? '').trim();
+    final pin = (p.getString('actor_pin') ?? '').trim();
+    final isOwner = p.getBool('is_owner') ?? true;
+
+    if (shop.isEmpty || actor.isEmpty || pin.length != 4) {
+      if (mounted) setState(() => _target = const GateScreen());
+      return;
+    }
+
+    if (!isOwner) {
+      try {
+        final subDocId = '${actor.toUpperCase()}_$pin';
+        final snap = await FirebaseFirestore.instance
+            .collection('sub_devices')
+            .doc(subDocId)
+            .get();
+        if (!snap.exists ||
+            (snap.data()?['shopCode'] ?? '').toString() != shop) {
+          await p.remove('actor_pin');
+          if (mounted) setState(() => _target = const GateScreen());
+          return;
+        }
+      } catch (_) {}
+    }
+
+    if (mounted) {
+      setState(() => _target = VipPosShell(
+            shopCode: shop,
+            actorName: actor,
+            isOwner: isOwner,
+          ));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_target != null) return _target!;
+    return const Scaffold(
+      body: Center(
+        child: CircularProgressIndicator(color: Color(0xFFFF9800)),
+      ),
+    );
+  }
+}
+
 class GateScreen extends StatefulWidget {
   const GateScreen({super.key});
 
@@ -64,37 +170,95 @@ class GateScreen extends StatefulWidget {
 }
 
 class _GateScreenState extends State<GateScreen> {
-  final _shopCtrl = TextEditingController(text: 'VIP-NPT-01');
-  final _actorCtrl = TextEditingController(text: 'TRONG MANH');
+  final _nameCtrl = TextEditingController();
+  final _pinCtrl = TextEditingController();
+  bool _loading = false;
+  String? _err;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadSaved();
   }
 
-  void _load() async {
+  void _loadSaved() async {
     final p = await SharedPreferences.getInstance();
-    _shopCtrl.text = p.getString('shop_code') ?? 'VIP-NPT-01';
-    _actorCtrl.text = p.getString('actor_name') ?? 'TRONG MANH';
+    final savedName = p.getString('actor_name');
+    if (savedName != null && savedName.isNotEmpty) {
+      _nameCtrl.text = savedName;
+    }
     if (mounted) setState(() {});
   }
 
-  void _enter() async {
-    final shop =
-        _shopCtrl.text.trim().isEmpty ? 'VIP-NPT-01' : _shopCtrl.text.trim();
-    final actor =
-        _actorCtrl.text.trim().isEmpty ? 'TRONG MANH' : _actorCtrl.text.trim();
-    final p = await SharedPreferences.getInstance();
-    await p.setString('shop_code', shop);
-    await p.setString('actor_name', actor);
-    if (!mounted) return;
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => VipPosShell(shopCode: shop, actorName: actor),
-      ),
-    );
+  String _makeShopCode(String name, String pin) {
+    final clean = name
+        .trim()
+        .toUpperCase()
+        .replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    final prefix = clean.isEmpty ? 'VIP' : clean;
+    return '${prefix}_$pin';
+  }
+
+  Future<void> _enter() async {
+    final name = _nameCtrl.text.trim();
+    final pin = _pinCtrl.text.trim();
+    if (name.isEmpty) {
+      setState(() => _err = 'Vui lòng nhập tên đăng nhập.');
+      return;
+    }
+    if (pin.length != 4 || int.tryParse(pin) == null) {
+      setState(() => _err = 'Mã PIN phải là 4 số bất kỳ.');
+      return;
+    }
+
+    setState(() {
+      _loading = true;
+      _err = null;
+    });
+
+    try {
+      final fs = FirebaseFirestore.instance;
+      String targetShopCode = '';
+      bool isOwner = true;
+
+      final subDocId = '${name.toUpperCase()}_$pin';
+      final subSnap = await fs.collection('sub_devices').doc(subDocId).get();
+      if (subSnap.exists && subSnap.data() != null) {
+        final data = subSnap.data()!;
+        targetShopCode = (data['shopCode'] ?? '').toString();
+        isOwner = false;
+      } else {
+        targetShopCode = _makeShopCode(name, pin);
+        await fs.collection('shops').doc(targetShopCode).set({
+          'ownerName': name,
+          'ownerPin': pin,
+          'shopName': name,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
+
+      final p = await SharedPreferences.getInstance();
+      await p.setString('shop_code', targetShopCode);
+      await p.setString('actor_name', name);
+      await p.setString('actor_pin', pin);
+      await p.setBool('is_owner', isOwner);
+
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => VipPosShell(
+            shopCode: targetShopCode,
+            actorName: name,
+            isOwner: isOwner,
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) setState(() => _err = 'Lỗi kết nối: $e');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   @override
@@ -110,21 +274,37 @@ class _GateScreenState extends State<GateScreen> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
+            const Icon(Icons.storefront, size: 64, color: Color(0xFFFF9800)),
+            const SizedBox(height: 16),
             TextField(
-              controller: _shopCtrl,
+              controller: _nameCtrl,
               decoration: const InputDecoration(
-                labelText: 'Mã quán (đồng bộ 6 máy)',
+                labelText: 'Tên đăng nhập',
+                hintText: 'Nhập tên',
                 border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.person),
               ),
             ),
             const SizedBox(height: 12),
             TextField(
-              controller: _actorCtrl,
+              controller: _pinCtrl,
+              keyboardType: TextInputType.number,
+              maxLength: 4,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               decoration: const InputDecoration(
-                labelText: 'Tên máy / thu ngân',
+                labelText: 'Mã PIN',
+                hintText: 'Nhập 4 số bất kỳ',
+                counterText: '',
                 border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.pin),
               ),
             ),
+            if (_err != null) ...[
+              const SizedBox(height: 8),
+              Text(_err!,
+                  style: const TextStyle(
+                      color: Colors.red, fontWeight: FontWeight.w700)),
+            ],
             const SizedBox(height: 20),
             SizedBox(
               width: double.infinity,
@@ -134,10 +314,18 @@ class _GateScreenState extends State<GateScreen> {
                   backgroundColor: const Color(0xFF3E1800),
                   foregroundColor: Colors.white,
                 ),
-                onPressed: _enter,
-                child: const Text('VÀO BÁN HÀNG',
-                    style: TextStyle(fontWeight: FontWeight.w900)),
+                onPressed: _loading ? null : _enter,
+                child: _loading
+                    ? const CircularProgressIndicator(color: Colors.white)
+                    : const Text('VÀO BÁN HÀNG',
+                        style: TextStyle(fontWeight: FontWeight.w900)),
               ),
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Máy con: nhập đúng Tên máy con & PIN 4 số do máy chủ tạo để tự động đồng bộ.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: Colors.black54),
             ),
           ],
         ),
@@ -149,10 +337,12 @@ class _GateScreenState extends State<GateScreen> {
 class VipPosShell extends StatefulWidget {
   final String shopCode;
   final String actorName;
+  final bool isOwner;
   const VipPosShell({
     super.key,
     required this.shopCode,
     required this.actorName,
+    this.isOwner = true,
   });
 
   @override
@@ -160,13 +350,14 @@ class VipPosShell extends StatefulWidget {
 }
 
 class _VipPosShellState extends State<VipPosShell> {
-  int _bottomTab = 0; // 0: Trang chủ, 1: Báo cáo, 2: Kiểm soát, 3: Thiết lập
+  // 0: Trang chủ, 1: Báo cáo, 2: Lịch sử, 3: Hướng dẫn, 4: Thiết lập
+  int _bottomTab = 0;
   int _homeMode = 0; // 0: Hub, 1: Sơ đồ bàn xanh, 2: Tại quầy
   String _zoneId = 'via_he';
   String _selectedGroup = 'TẤT CẢ';
   String _policy = 'Tại cửa hàng';
   String _paymentMethod = 'Tiền mặt';
-  DateTime _day = DateTime.now();
+  final DateTime _day = DateTime.now();
   int _billSeq = 21;
   int _poSeq = 3;
 
@@ -333,6 +524,21 @@ class _VipPosShellState extends State<VipPosShell> {
   CollectionReference get _ordersCol => _shopRef.collection('orders');
   CollectionReference get _purchasesCol => _shopRef.collection('purchases');
   CollectionReference get _logsCol => _shopRef.collection('audit_logs');
+  CollectionReference get _subDevicesCol =>
+      FirebaseFirestore.instance.collection('sub_devices');
+
+  Future<void> _logAction(String action, String target, String detail) async {
+    try {
+      await _logsCol.add({
+        'action': action,
+        'actor': widget.actorName,
+        'role': widget.isOwner ? 'MÁY CHỦ' : 'MÁY CON',
+        'target': target,
+        'detail': detail,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
 
   Map<String, dynamic>? _asMap(Object? raw) {
     if (raw is Map<String, dynamic>) return raw;
@@ -390,6 +596,230 @@ class _VipPosShellState extends State<VipPosShell> {
     if (ts is! Timestamp) return true;
     final dt = ts.toDate();
     return dt.year == _day.year && dt.month == _day.month && dt.day == _day.day;
+  }
+
+  Future<void> _pickDishPhoto({
+    required ImageSource source,
+    required ValueChanged<String> onPicked,
+  }) async {
+    try {
+      final picker = ImagePicker();
+      final file = await picker.pickImage(
+        source: source,
+        maxWidth: 720,
+        maxHeight: 720,
+        imageQuality: 65,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      final dataUri = 'data:image/jpeg;base64,${base64Encode(bytes)}';
+      onPicked(dataUri);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Lỗi chọn/chụp ảnh: $e')),
+      );
+    }
+  }
+
+  void _openSubDeviceDialog({String? docId, Map? existing}) {
+    final nameCtrl =
+        TextEditingController(text: existing?['name']?.toString() ?? '');
+    final pinCtrl =
+        TextEditingController(text: existing?['pin']?.toString() ?? '');
+    final isEdit = docId != null && existing != null;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isEdit ? 'Sửa máy con' : 'Mở máy con đồng bộ'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Tên máy con',
+                hintText: 'VD: TRONG MANH 2',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: pinCtrl,
+              keyboardType: TextInputType.number,
+              maxLength: 4,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                labelText: 'Mã PIN (4 số)',
+                hintText: 'Nhập 4 số bất kỳ',
+                counterText: '',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Hủy')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFFF9800),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () async {
+              final n = nameCtrl.text.trim();
+              final p = pinCtrl.text.trim();
+              if (n.isEmpty || p.length != 4) return;
+              final newDocId = '${n.toUpperCase()}_$p';
+
+              await _subDevicesCol.doc(newDocId).set({
+                'name': n,
+                'pin': p,
+                'shopCode': widget.shopCode,
+                'createdBy': widget.actorName,
+                'updatedAt': FieldValue.serverTimestamp(),
+              }, SetOptions(merge: true));
+
+              if (isEdit && docId != newDocId) {
+                await _subDevicesCol.doc(docId).delete();
+              }
+
+              await _logAction(
+                isEdit ? 'SỬA_MÁY_CON' : 'MỞ_MÁY_CON',
+                n,
+                isEdit
+                    ? 'Đổi từ ${existing['name']} (PIN ${existing['pin']}) -> $n (PIN $p)'
+                    : 'Tạo máy con "$n" (PIN: $p)',
+              );
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: Text(isEdit ? 'Cập nhật' : 'Lưu & Mở'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _importProductsFromExcel(
+      List currentMenu, List currentGroups) async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['xlsx'],
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+
+      final picked = result.files.single;
+      final bytes = picked.bytes ??
+          (picked.path != null ? await File(picked.path!).readAsBytes() : null);
+      if (bytes == null) return;
+
+      final excel = xls.Excel.decodeBytes(bytes);
+      final sheetName = excel.tables.keys.first;
+      final sheet = excel.tables[sheetName];
+      if (sheet == null || sheet.rows.length < 2) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('File Excel trống hoặc thiếu dữ liệu.')),
+        );
+        return;
+      }
+
+      final nextMenu = List>.from(
+        currentMenu.map((e) => Map<String, dynamic>.from(e as Map)),
+      );
+      final nextGroups = List<String>.from(
+        currentGroups.map((e) => e.toString()),
+      );
+
+      int added = 0;
+      int updated = 0;
+
+      for (int r = 1; r < sheet.rows.length; r++) {
+        final row = sheet.rows[r];
+        String cellStr(int idx) {
+          if (idx >= row.length || row[idx]?.value == null) return '';
+          return row[idx]!.value.toString().trim();
+        }
+
+        int cellInt(int idx) {
+          final raw = cellStr(idx).replaceAll(RegExp(r'[^0-9]'), '');
+          return int.tryParse(raw) ?? 0;
+        }
+
+        final name = cellStr(0);
+        if (name.isEmpty) continue;
+
+        final groupRaw = cellStr(1);
+        final group = groupRaw.isEmpty ? 'COFFEE' : groupRaw.toUpperCase();
+        final price = cellInt(2);
+        final cost = cellInt(3);
+        final importPrice = cellInt(4);
+        final imageUrl = cellStr(5);
+        final note = cellStr(6);
+
+        if (!nextGroups.contains(group)) {
+          nextGroups.add(group);
+        }
+
+        final existIdx = nextMenu.indexWhere(
+          (e) =>
+              (e['name'] ?? '').toString().toLowerCase() == name.toLowerCase(),
+        );
+
+        if (existIdx >= 0) {
+          final old = nextMenu[existIdx];
+          nextMenu[existIdx] = {
+            ...old,
+            'name': name,
+            'group': group,
+            'price': price > 0 ? price : (old['price'] ?? 0),
+            'cost': cost > 0 ? cost : (old['cost'] ?? 0),
+            'importPrice':
+                importPrice > 0 ? importPrice : (old['importPrice'] ?? 0),
+            'imageUrl': imageUrl.isNotEmpty ? imageUrl : (old['imageUrl'] ?? ''),
+            'note': note.isNotEmpty ? note : (old['note'] ?? ''),
+          };
+          updated++;
+        } else {
+          nextMenu.add({
+            'id': 'm_${DateTime.now().millisecondsSinceEpoch}_$r',
+            'name': name,
+            'group': group,
+            'price': price,
+            'cost': cost,
+            'importPrice': importPrice,
+            'imageUrl': imageUrl,
+            'note': note,
+          });
+          added++;
+        }
+      }
+
+      await _shopRef.set(
+        {'menu': nextMenu, 'groups': nextGroups},
+        SetOptions(merge: true),
+      );
+      await _logAction(
+        'NHẬP_EXCEL',
+        picked.name,
+        'Thêm mới $added món, cập nhật $updated món',
+      );
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Đã nhập xong: thêm $added món, cập nhật $updated món.'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Lỗi đọc file Excel: $e')),
+      );
+    }
   }
 
   Future<void> _exportAccountingExcel(
@@ -520,6 +950,8 @@ class _VipPosShellState extends State<VipPosShell> {
       final file = File('${dir.path}/$fileName');
       await file.writeAsBytes(bytes, flush: true);
 
+      await _logAction('XUẤT_EXCEL', fileName, 'Xuất báo cáo $fileName');
+
       if (!mounted) return;
       await Share.shareXFiles(
         [XFile(file.path)],
@@ -568,6 +1000,8 @@ class _VipPosShellState extends State<VipPosShell> {
         SetOptions(merge: true),
       );
     });
+    await _logAction('THÊM_MÓN', '${_unitTitle(zoneId)} $idx',
+        'Thêm ${item['name']} vào ${_zoneTitle(zoneId)}');
   }
 
   void _removeOneFromTable(String zoneId, int idx, String id) async {
@@ -588,6 +1022,7 @@ class _VipPosShellState extends State<VipPosShell> {
       tx.set(ref, {'items': items, 'updatedAt': FieldValue.serverTimestamp()},
           SetOptions(merge: true));
     });
+    await _logAction('GIẢM_MÓN', '${_unitTitle(zoneId)} $idx', 'Giảm/xóa 1 món');
   }
 
   void _checkoutTable({
@@ -623,14 +1058,9 @@ class _VipPosShellState extends State<VipPosShell> {
       tx.set(_tablesCol.doc('${zoneId}_$idx'),
           {'items': [], 'note': '', 'updatedAt': FieldValue.serverTimestamp()},
           SetOptions(merge: true));
-      tx.set(_logsCol.doc(), {
-        'action': 'CHECKOUT',
-        'actor': widget.actorName,
-        'target': '${_unitTitle(zoneId)} $idx',
-        'detail': '$code - ${_vnd(total)} ($_paymentMethod)',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
     });
+    await _logAction('THANH_TOÁN', '${_unitTitle(zoneId)} $idx',
+        '$code - ${_vnd(total)} ($_paymentMethod)');
     if (!mounted) return;
     _openReceiptSheet(
       billCode: code,
@@ -935,14 +1365,8 @@ class _VipPosShellState extends State<VipPosShell> {
                             color: Color(0xFFFF9800), size: 30),
                         tooltip: 'Ghi log in lại',
                         onPressed: () {
-                          _logsCol.add({
-                            'action': 'REPRINT',
-                            'actor': widget.actorName,
-                            'target': cleanCode,
-                            'detail':
-                                'In lại hóa đơn $cleanCode (${_vnd(total)})',
-                            'createdAt': FieldValue.serverTimestamp(),
-                          });
+                          _logAction('IN_LẠI', cleanCode,
+                              'In lại hóa đơn $cleanCode (${_vnd(total)})');
                           ScaffoldMessenger.of(ctx).showSnackBar(
                             const SnackBar(
                                 content: Text('Đã ghi log in lại hóa đơn.')),
@@ -1045,7 +1469,8 @@ class _VipPosShellState extends State<VipPosShell> {
                     tooltip: 'Khách',
                     onPressed: () {
                       final nextGuests = ((data['guests'] as int?) ?? 1) + 1;
-                      tableDoc.set({'guests': nextGuests}, SetOptions(merge: true));
+                      tableDoc.set(
+                          {'guests': nextGuests}, SetOptions(merge: true));
                       ScaffoldMessenger.of(ctx).showSnackBar(
                         SnackBar(content: Text('Số khách: $nextGuests')),
                       );
@@ -1253,14 +1678,8 @@ class _VipPosShellState extends State<VipPosShell> {
                           children: [
                             InkWell(
                               onTap: () {
-                                _logsCol.add({
-                                  'action': 'TEMP_PRINT',
-                                  'actor': widget.actorName,
-                                  'target': tableLabel,
-                                  'detail':
-                                      'In tạm tính $billCode (${_vnd(subtotal)})',
-                                  'createdAt': FieldValue.serverTimestamp(),
-                                });
+                                _logAction('IN_TẠM_TÍNH', tableLabel,
+                                    'In tạm tính $billCode (${_vnd(subtotal)})');
                                 ScaffoldMessenger.of(ctx).showSnackBar(
                                   const SnackBar(
                                       content: Text('Đã ghi log in tạm tính.')),
@@ -1326,8 +1745,7 @@ class _VipPosShellState extends State<VipPosShell> {
                                   onPressed: () {
                                     tableDoc.set({
                                       'note': noteCtrl?.text.trim() ?? '',
-                                      'updatedAt':
-                                          FieldValue.serverTimestamp(),
+                                      'updatedAt': FieldValue.serverTimestamp(),
                                     }, SetOptions(merge: true));
                                     Navigator.pop(ctx);
                                   },
@@ -1523,7 +1941,8 @@ class _VipPosShellState extends State<VipPosShell> {
                               onTap: () {
                                 _policy = policy;
                                 ScaffoldMessenger.of(ctx).showSnackBar(
-                                  SnackBar(content: Text('Chính sách: $policy')),
+                                  SnackBar(
+                                      content: Text('Chính sách: $policy')),
                                 );
                               },
                             ),
@@ -1630,18 +2049,7 @@ class _VipPosShellState extends State<VipPosShell> {
                                           child: Stack(
                                             fit: StackFit.expand,
                                             children: [
-                                              img.startsWith('http')
-                                                  ? Image.network(img,
-                                                      fit: BoxFit.cover)
-                                                  : Container(
-                                                      color: const Color(
-                                                          0xFFFFF3E0),
-                                                      child: const Icon(
-                                                          Icons.local_cafe,
-                                                          size: 46,
-                                                          color: Color(
-                                                              0xFF3E1800)),
-                                                    ),
+                                              _buildDishImage(img),
                                               if (qty > 0)
                                                 Positioned(
                                                   top: 6,
@@ -1771,14 +2179,8 @@ class _VipPosShellState extends State<VipPosShell> {
                             children: [
                               InkWell(
                                 onTap: () {
-                                  _logsCol.add({
-                                    'action': 'TEMP_PRINT',
-                                    'actor': widget.actorName,
-                                    'target': tableLabel,
-                                    'detail':
-                                        'In tạm tính $billCode (${_vnd(subtotal)})',
-                                    'createdAt': FieldValue.serverTimestamp(),
-                                  });
+                                  _logAction('IN_TẠM_TÍNH', tableLabel,
+                                      'In tạm tính $billCode (${_vnd(subtotal)})');
                                   ScaffoldMessenger.of(ctx).showSnackBar(
                                     const SnackBar(
                                         content:
@@ -1934,102 +2336,148 @@ class _VipPosShellState extends State<VipPosShell> {
         text: existing?['importPrice']?.toString() ?? '10000');
     final noteCtrl =
         TextEditingController(text: existing?['note']?.toString() ?? '');
-    final imgCtrl =
-        TextEditingController(text: existing?['imageUrl']?.toString() ?? '');
+    String imgVal = existing?['imageUrl']?.toString() ?? '';
 
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-            16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 20),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(existing == null ? 'Thêm sản phẩm' : 'Sửa sản phẩm',
-                  style: const TextStyle(
-                      fontSize: 18, fontWeight: FontWeight.w900)),
-              TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Tên món *')),
-              TextField(
-                  controller: grpCtrl,
-                  decoration: const InputDecoration(labelText: 'Nhóm')),
-              Row(
-                children: [
-                  Expanded(
-                      child: TextField(
-                          controller: priceCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration:
-                              const InputDecoration(labelText: 'Giá bán'))),
-                  const SizedBox(width: 8),
-                  Expanded(
-                      child: TextField(
-                          controller: costCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration:
-                              const InputDecoration(labelText: 'Giá vốn'))),
-                  const SizedBox(width: 8),
-                  Expanded(
-                      child: TextField(
-                          controller: impCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration:
-                              const InputDecoration(labelText: 'Giá nhập'))),
-                ],
-              ),
-              TextField(
-                  controller: imgCtrl,
-                  decoration: const InputDecoration(labelText: 'Link ảnh món')),
-              TextField(
-                  controller: noteCtrl,
-                  decoration: const InputDecoration(labelText: 'Ghi chú')),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                height: 46,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFFF9800),
-                      foregroundColor: Colors.white),
-                  onPressed: () {
-                    final name = nameCtrl.text.trim();
-                    if (name.isEmpty) return;
-                    final g = grpCtrl.text.trim().isEmpty
-                        ? 'COFFEE'
-                        : grpCtrl.text.trim().toUpperCase();
-                    final rec = {
-                      'id': existing?['id'] ??
-                          'm_${DateTime.now().millisecondsSinceEpoch}',
-                      'name': name,
-                      'group': g,
-                      'price': int.tryParse(priceCtrl.text.trim()) ?? 0,
-                      'cost': int.tryParse(costCtrl.text.trim()) ?? 0,
-                      'importPrice': int.tryParse(impCtrl.text.trim()) ?? 0,
-                      'note': noteCtrl.text.trim(),
-                      'imageUrl': imgCtrl.text.trim(),
-                    };
-                    final next = List.from(menu
-                        .map((e) => Map<String, dynamic>.from(e as Map)));
-                    if (existing == null) {
-                      next.add(rec);
-                    } else {
-                      final idx =
-                          next.indexWhere((e) => e['id'] == existing['id']);
-                      if (idx >= 0) next[idx] = rec;
-                    }
-                    final nextG = List.from(groups);
-                    if (!nextG.contains(g)) nextG.add(g);
-                    _shopRef.set(
-                        {'menu': next, 'groups': nextG}, SetOptions(merge: true));
-                    Navigator.pop(ctx);
-                  },
-                  child: const Text('CẬP NHẬT'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => Padding(
+          padding: EdgeInsets.fromLTRB(
+              16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(existing == null ? 'Thêm sản phẩm' : 'Sửa sản phẩm',
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: SizedBox(
+                    height: 120,
+                    width: double.infinity,
+                    child: _buildDishImage(imgVal, iconSize: 44),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.camera_alt),
+                        label: const Text('Chụp trực tiếp'),
+                        onPressed: () => _pickDishPhoto(
+                          source: ImageSource.camera,
+                          onPicked: (uri) => setLocal(() => imgVal = uri),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.photo_library),
+                        label: const Text('Chọn ảnh / File'),
+                        onPressed: () => _pickDishPhoto(
+                          source: ImageSource.gallery,
+                          onPicked: (uri) => setLocal(() => imgVal = uri),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (imgVal.isNotEmpty)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.delete_outline,
+                          color: Colors.red, size: 18),
+                      label: const Text('Xóa ảnh',
+                          style: TextStyle(color: Colors.red)),
+                      onPressed: () => setLocal(() => imgVal = ''),
+                    ),
+                  ),
+                TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Tên món *')),
+                TextField(
+                    controller: grpCtrl,
+                    decoration: const InputDecoration(labelText: 'Nhóm')),
+                Row(
+                  children: [
+                    Expanded(
+                        child: TextField(
+                            controller: priceCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration:
+                                const InputDecoration(labelText: 'Giá bán'))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                        child: TextField(
+                            controller: costCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration:
+                                const InputDecoration(labelText: 'Giá vốn'))),
+                    const SizedBox(width: 8),
+                    Expanded(
+                        child: TextField(
+                            controller: impCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration:
+                                const InputDecoration(labelText: 'Giá nhập'))),
+                  ],
+                ),
+                TextField(
+                    controller: noteCtrl,
+                    decoration: const InputDecoration(labelText: 'Ghi chú')),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFFFF9800),
+                        foregroundColor: Colors.white),
+                    onPressed: () async {
+                      final name = nameCtrl.text.trim();
+                      if (name.isEmpty) return;
+                      final g = grpCtrl.text.trim().isEmpty
+                          ? 'COFFEE'
+                          : grpCtrl.text.trim().toUpperCase();
+                      final rec = {
+                        'id': existing?['id'] ??
+                            'm_${DateTime.now().millisecondsSinceEpoch}',
+                        'name': name,
+                        'group': g,
+                        'price': int.tryParse(priceCtrl.text.trim()) ?? 0,
+                        'cost': int.tryParse(costCtrl.text.trim()) ?? 0,
+                        'importPrice': int.tryParse(impCtrl.text.trim()) ?? 0,
+                        'note': noteCtrl.text.trim(),
+                        'imageUrl': imgVal.trim(),
+                      };
+                      final next = List.from(menu
+                          .map((e) => Map<String, dynamic>.from(e as Map)));
+                      if (existing == null) {
+                        next.add(rec);
+                      } else {
+                        final idx =
+                            next.indexWhere((e) => e['id'] == existing['id']);
+                        if (idx >= 0) next[idx] = rec;
+                      }
+                      final nextG = List.from(groups);
+                      if (!nextG.contains(g)) nextG.add(g);
+                      await _shopRef.set({'menu': next, 'groups': nextG},
+                          SetOptions(merge: true));
+                      await _logAction(existing == null ? 'THÊM_SP' : 'SỬA_SP',
+                          name, 'Giá bán: ${_vnd(rec['price'] as int)}');
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    child: const Text('CẬP NHẬT'),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -2063,18 +2511,22 @@ class _VipPosShellState extends State<VipPosShell> {
           TextButton(
               onPressed: () => Navigator.pop(ctx), child: const Text('Hủy')),
           ElevatedButton(
-            onPressed: () {
+            onPressed: () async {
               _poSeq += 1;
-              _purchasesCol.add({
-                'poCode': 'PN${_poSeq.toString().padLeft(5, '0')}',
+              final po = 'PN${_poSeq.toString().padLeft(5, '0')}';
+              final total = int.tryParse(amtCtrl.text.trim()) ?? 0;
+              await _purchasesCol.add({
+                'poCode': po,
                 'supplier': supCtrl.text.trim(),
                 'itemName': itemCtrl.text.trim(),
-                'total': int.tryParse(amtCtrl.text.trim()) ?? 0,
+                'total': total,
                 'status': 'Đã nhập',
                 'createdBy': widget.actorName,
                 'createdAt': FieldValue.serverTimestamp(),
               });
-              Navigator.pop(ctx);
+              await _logAction('NHẬP_KHO', po,
+                  '${supCtrl.text.trim()} - ${itemCtrl.text.trim()} (${_vnd(total)})');
+              if (ctx.mounted) Navigator.pop(ctx);
             },
             child: const Text('Lưu'),
           ),
@@ -2162,8 +2614,7 @@ class _VipPosShellState extends State<VipPosShell> {
                 Widget body;
                 if (_bottomTab == 0) {
                   if (_homeMode == 0) {
-                    body = _hubView(
-                        menu, groups, dayOrders, dayPurchases, shopData);
+                    body = _hubView(dayOrders, dayPurchases, shopData);
                   } else if (_homeMode == 1) {
                     body = _greenTablesView(counts, menu, groups, shopData);
                   } else {
@@ -2173,7 +2624,9 @@ class _VipPosShellState extends State<VipPosShell> {
                   body = _reportPieView(
                       netSales, totalImport, itemStats, dayPurchases);
                 } else if (_bottomTab == 2) {
-                  body = _controlView(dayOrders, dayPurchases, shopData);
+                  body = _historyView();
+                } else if (_bottomTab == 3) {
+                  body = _guideImageView();
                 } else {
                   body = _settingsView(menu, groups, shopData, counts);
                 }
@@ -2185,9 +2638,14 @@ class _VipPosShellState extends State<VipPosShell> {
                     title: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Bán Hàng • UỐNG',
-                            style: TextStyle(fontWeight: FontWeight.w900)),
-                        Text('${widget.shopCode} • ${widget.actorName}',
+                        Text(
+                            _bottomTab == 3
+                                ? 'LIÊN HỆ QC: 0819914199'
+                                : 'Bán Hàng • UỐNG',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w900, fontSize: 16)),
+                        Text(
+                            '${widget.actorName} (${widget.isOwner ? 'MÁY CHỦ' : 'MÁY CON'})',
                             style: const TextStyle(fontSize: 12)),
                       ],
                     ),
@@ -2229,7 +2687,9 @@ class _VipPosShellState extends State<VipPosShell> {
                       BottomNavigationBarItem(
                           icon: Icon(Icons.bar_chart), label: 'Báo cáo'),
                       BottomNavigationBarItem(
-                          icon: Icon(Icons.receipt_long), label: 'Kiểm soát'),
+                          icon: Icon(Icons.history), label: 'Lịch sử'),
+                      BottomNavigationBarItem(
+                          icon: Icon(Icons.photo_library), label: 'Hướng dẫn'),
                       BottomNavigationBarItem(
                           icon: Icon(Icons.settings), label: 'Thiết lập'),
                     ],
@@ -2243,8 +2703,189 @@ class _VipPosShellState extends State<VipPosShell> {
     );
   }
 
-  Widget _hubView(
-      List menu, List groups, List orders, List purchases, Map shopData) {
+  Widget _historyView() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: _logsCol
+          .orderBy('createdAt', descending: true)
+          .limit(200)
+          .snapshots(),
+      builder: (context, snap) {
+        final docs = snap.data?.docs ?? const [];
+        if (docs.isEmpty) {
+          return const Center(child: Text('Chưa có lịch sử thao tác nào.'));
+        }
+        return ListView.builder(
+          padding: const EdgeInsets.all(10),
+          itemCount: docs.length,
+          itemBuilder: (_, i) {
+            final d = _asMap(docs[i].data()) ?? {};
+            final action = (d['action'] ?? '').toString();
+            final actor = (d['actor'] ?? '').toString();
+            final role = (d['role'] ?? 'MÁY').toString();
+            final detail = (d['detail'] ?? '').toString();
+            final target = (d['target'] ?? '').toString();
+            final time = _fmtDateTime(d['createdAt']);
+            final isDel = action.contains('XÓA') || action.contains('GIẢM');
+            final isOwnerRole = role == 'MÁY CHỦ';
+            return Card(
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: isDel
+                      ? Colors.red.shade100
+                      : (isOwnerRole
+                          ? Colors.orange.shade100
+                          : Colors.blue.shade100),
+                  child: Icon(
+                    isDel ? Icons.delete_outline : Icons.history,
+                    color: isDel
+                        ? Colors.red
+                        : (isOwnerRole ? Colors.deepOrange : Colors.blue),
+                  ),
+                ),
+                title: Text('$action • $target',
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                subtitle: Text('$detail\n$actor ($role) • $time'),
+                isThreeLine: true,
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _guideImageView() {
+    final steps = [
+      {
+        'num': '1',
+        'title': 'Đăng nhập Máy chủ / Máy con',
+        'icon': Icons.login,
+        'color': const Color(0xFFFF9800),
+        'diagram': ['Nhập Tên', '→', 'Nhập PIN 4 số', '→', 'Vào Bán Hàng'],
+      },
+      {
+        'num': '2',
+        'title': 'Mở thêm 5 Máy con (Trong Thiết lập)',
+        'icon': Icons.devices,
+        'color': const Color(0xFF1E88E5),
+        'diagram': ['Thiết lập', '→', 'Mở máy con', '→', 'Đặt Tên + PIN'],
+      },
+      {
+        'num': '3',
+        'title': 'Gọi món Tại bàn / Tại quầy',
+        'icon': Icons.local_cafe,
+        'color': const Color(0xFF008A1E),
+        'diagram': ['Chọn Nhóm', '→', 'Chạm Món', '→', 'Thanh toán'],
+      },
+      {
+        'num': '4',
+        'title': 'Xuất Báo cáo Excel & Xem Lịch sử',
+        'icon': Icons.table_view,
+        'color': const Color(0xFF8E24AA),
+        'diagram': ['Xuất Excel', '→', 'Gửi / Lưu file', '→', 'Kiểm tra Lịch sử'],
+      },
+    ];
+
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF3E0),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFFF9800)),
+          ),
+          child: const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.phone_in_talk, color: Color(0xFFE65100)),
+              SizedBox(width: 8),
+              Text('LIÊN HỆ QC: 0819914199',
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                      color: Color(0xFFE65100))),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final st in steps) ...[
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  color: st['color'] as Color,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 14,
+                        backgroundColor: Colors.white,
+                        child: Text('${st['num']}',
+                            style: TextStyle(
+                                color: st['color'] as Color,
+                                fontWeight: FontWeight.w900)),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text('${st['title']}',
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    children: [
+                      Icon(st['icon'] as IconData,
+                          size: 64, color: st['color'] as Color),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final part in (st['diagram'] as List<String>))
+                            part == '→'
+                                ? const Icon(Icons.arrow_forward,
+                                    size: 18, color: Colors.black45)
+                                : Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: Colors.grey.shade100,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                          color: Colors.grey.shade300),
+                                    ),
+                                    child: Text(part,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700)),
+                                  ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+
+  Widget _hubView(List orders, List purchases, Map shopData) {
     return Padding(
       padding: const EdgeInsets.all(14),
       child: GridView.count(
@@ -2262,7 +2903,7 @@ class _VipPosShellState extends State<VipPosShell> {
               () => _exportAccountingExcel(orders, purchases, shopData)),
           _hubBtn(Icons.inventory_2, 'Nhập kho', const Color(0xFF8E24AA),
               _openPurchaseDialog),
-          _hubBtn(Icons.receipt_long, 'Kiểm soát', const Color(0xFF757575),
+          _hubBtn(Icons.history, 'Lịch sử', const Color(0xFF757575),
               () => setState(() => _bottomTab = 2)),
         ],
       ),
@@ -2549,13 +3190,16 @@ class _VipPosShellState extends State<VipPosShell> {
                     final m = filtered[i] as Map;
                     final img = (m['imageUrl'] ?? '').toString();
                     return InkWell(
-                      onTap: () => setState(() => _counterCart.add({
-                            'id': m['id'],
-                            'name': m['name'],
-                            'price': m['price'],
-                            'cost': m['cost'] ?? m['importPrice'] ?? 0,
-                            'qty': 1,
-                          })),
+                      onTap: () {
+                        setState(() => _counterCart.add({
+                              'id': m['id'],
+                              'name': m['name'],
+                              'price': m['price'],
+                              'cost': m['cost'] ?? m['importPrice'] ?? 0,
+                              'qty': 1,
+                            }));
+                        _logAction('THÊM_MÓN', 'Quầy', 'Chọn ${m['name']}');
+                      },
                       child: Container(
                         decoration: BoxDecoration(
                           color: Colors.white,
@@ -2566,15 +3210,7 @@ class _VipPosShellState extends State<VipPosShell> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              child: img.startsWith('http')
-                                  ? Image.network(img, fit: BoxFit.cover)
-                                  : Container(
-                                      color: const Color(0xFFFFF3E0),
-                                      child: const Icon(Icons.local_cafe,
-                                          size: 46, color: Color(0xFF3E1800)),
-                                    ),
-                            ),
+                            Expanded(child: _buildDishImage(img)),
                             Padding(
                               padding:
                                   const EdgeInsets.fromLTRB(10, 10, 10, 12),
@@ -2643,6 +3279,8 @@ class _VipPosShellState extends State<VipPosShell> {
                           'paidBy': widget.actorName,
                           'createdAt': FieldValue.serverTimestamp(),
                         });
+                        await _logAction(
+                            'THANH_TOÁN', 'Quầy', '$code - ${_vnd(sum)}');
                         setState(() => _counterCart.clear());
                         if (!mounted) return;
                         _openReceiptSheet(
@@ -2768,83 +3406,90 @@ class _VipPosShellState extends State<VipPosShell> {
     );
   }
 
-  Widget _controlView(List orders, List purchases, Map shopData) {
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
-        const Text('ĐƠN BÁN LẺ (XÓA / IN LẠI)',
-            style: TextStyle(fontWeight: FontWeight.w900)),
-        for (final raw in orders) ...[
-          Builder(builder: (_) {
-            final o = raw as Map;
-            final code = _safeBillCode(o);
-            return Card(
-              child: ListTile(
-                title: Text('$code • ${_vnd((o['total'] as int?) ?? 0)}'),
-                subtitle: Text('${o['tableName']} • ${o['paymentMethod']}'),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      icon: const Icon(Icons.print),
-                      onPressed: () => _openReceiptSheet(
-                        billCode: code,
-                        tableName: (o['tableName'] ?? 'Tại cửa hàng').toString(),
-                        items: _parseItems(o['items']),
-                        total: (o['total'] as int?) ?? 0,
-                        method: (o['paymentMethod'] ?? 'Tiền mặt').toString(),
-                        shopData: shopData,
-                        createdAt: o['createdAt'],
-                        cashier: o['paidBy']?.toString(),
-                        cashGiven: (o['cashGiven'] as int?) ??
-                            ((o['total'] as int?) ?? 0),
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline, color: Colors.red),
-                      onPressed: () =>
-                          _ordersCol.doc(o['_id'].toString()).delete(),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-        ],
-        const SizedBox(height: 8),
-        const Text('PHIẾU NHẬP KHO',
-            style: TextStyle(fontWeight: FontWeight.w900)),
-        for (final raw in purchases) ...[
-          Builder(builder: (_) {
-            final p = raw as Map;
-            return Card(
-              child: ListTile(
-                title:
-                    Text('${p['poCode']} • ${_vnd((p['total'] as int?) ?? 0)}'),
-                subtitle: Text('${p['supplier']} • ${p['itemName']}'),
-                trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline, color: Colors.red),
-                  onPressed: () =>
-                      _purchasesCol.doc(p['_id'].toString()).delete(),
-                ),
-              ),
-            );
-          }),
-        ],
-      ],
-    );
-  }
-
   Widget _settingsView(
       List menu, List groups, Map shopData, Map<String, int> counts) {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
         Card(
+          color: const Color(0xFFE3F2FD),
+          child: ListTile(
+            leading: const Icon(Icons.devices, color: Color(0xFF1E88E5)),
+            title: const Text('Mở máy con (Tên máy con + PIN 4 số)',
+                style: TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text('Mã đồng bộ: ${widget.shopCode}'),
+            trailing: const Icon(Icons.add_circle, color: Color(0xFF1E88E5)),
+            onTap: () => _openSubDeviceDialog(),
+          ),
+        ),
+        StreamBuilder<QuerySnapshot>(
+          stream: _subDevicesCol
+              .where('shopCode', isEqualTo: widget.shopCode)
+              .snapshots(),
+          builder: (_, snap) {
+            final docs = snap.data?.docs ?? const [];
+            return Column(
+              children: [
+                for (final d in docs)
+                  Builder(builder: (_) {
+                    final m = _asMap(d.data()) ?? {};
+                    return Card(
+                      child: ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.phone_android,
+                            color: Color(0xFF008A1E)),
+                        title: Text('${m['name']}'),
+                        subtitle: Text('PIN: ${m['pin']}'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.edit,
+                                  color: Color(0xFF1E88E5)),
+                              onPressed: () => _openSubDeviceDialog(
+                                docId: d.id,
+                                existing: m,
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline,
+                                  color: Colors.red),
+                              onPressed: () async {
+                                await d.reference.delete();
+                                await _logAction(
+                                  'XÓA_MÁY_CON',
+                                  '${m['name']}',
+                                  'Đã xóa máy con ${m['name']}',
+                                );
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            );
+          },
+        ),
+        Card(
           child: ListTile(
             leading: const Icon(Icons.add_circle, color: Color(0xFFFF9800)),
-            title: const Text('Thêm sản phẩm (ảnh, giá nhập, giá vốn, ghi chú)'),
+            title: const Text('Thêm sản phẩm (chụp/chọn ảnh, giá, ghi chú)'),
             onTap: () => _openProductSheet(menu, groups, null),
+          ),
+        ),
+        Card(
+          color: const Color(0xFFE8F5E9),
+          child: ListTile(
+            leading: const Icon(Icons.upload_file, color: Color(0xFF2E7D32)),
+            title: const Text(
+              'Nhập sản phẩm / nhóm từ Excel (.xlsx)',
+              style: TextStyle(fontWeight: FontWeight.w800),
+            ),
+            subtitle: const Text(
+                'Cột: Tên món | Nhóm | Giá bán | Giá vốn | Giá nhập | Link ảnh | Ghi chú'),
+            onTap: () => _importProductsFromExcel(menu, groups),
           ),
         ),
         Card(
@@ -2871,11 +3516,36 @@ class _VipPosShellState extends State<VipPosShell> {
             ),
           ),
         ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.logout, color: Colors.red),
+            title: const Text('Đăng xuất / Đổi máy'),
+            onTap: () async {
+              final p = await SharedPreferences.getInstance();
+              await p.remove('actor_pin');
+              await p.remove('shop_code');
+              if (!mounted) return;
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(builder: (_) => const GateScreen()),
+              );
+            },
+          ),
+        ),
         for (final raw in menu) ...[
           Builder(builder: (_) {
             final m = raw as Map;
+            final img = (m['imageUrl'] ?? '').toString();
             return Card(
               child: ListTile(
+                leading: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: _buildDishImage(img, iconSize: 24),
+                  ),
+                ),
                 title: Text('${m['name']} (${m['group']})'),
                 subtitle: Text(
                     'Bán: ${_vnd((m['price'] as int?) ?? 0)} • Vốn: ${_vnd((m['cost'] as int?) ?? 0)} • Nhập: ${_vnd((m['importPrice'] as int?) ?? 0)}'),
