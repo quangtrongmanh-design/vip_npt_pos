@@ -350,9 +350,8 @@ class VipPosShell extends StatefulWidget {
 }
 
 class _VipPosShellState extends State<VipPosShell> {
-  // 0: Trang chủ, 1: Báo cáo, 2: Lịch sử, 3: Hướng dẫn, 4: Thiết lập
   int _bottomTab = 0;
-  int _homeMode = 0; // 0: Hub, 1: Sơ đồ bàn xanh, 2: Tại quầy
+  int _homeMode = 0;
   String _zoneId = 'via_he';
   String _selectedGroup = 'TẤT CẢ';
   String _policy = 'Tại cửa hàng';
@@ -361,7 +360,7 @@ class _VipPosShellState extends State<VipPosShell> {
   int _billSeq = 21;
   int _poSeq = 3;
 
-  final List _counterCart = [];
+  final List> _counterCart = [];
   BannerAd? _bannerAd;
   bool _bannerLoaded = false;
 
@@ -546,7 +545,7 @@ class _VipPosShellState extends State<VipPosShell> {
     return null;
   }
 
-  List _parseItems(Object? raw) {
+  List> _parseItems(Object? raw) {
     if (raw is! List) return const [];
     return raw
         .where((e) => e is Map)
@@ -703,6 +702,7 @@ class _VipPosShellState extends State<VipPosShell> {
 
   Future<void> _importProductsFromExcel(
       List currentMenu, List currentGroups) async {
+    final messenger = ScaffoldMessenger.of(context);
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
@@ -721,7 +721,7 @@ class _VipPosShellState extends State<VipPosShell> {
       final sheet = excel.tables[sheetName];
       if (sheet == null || sheet.rows.length < 2) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
+        messenger.showSnackBar(
           const SnackBar(content: Text('File Excel trống hoặc thiếu dữ liệu.')),
         );
         return;
@@ -809,14 +809,14 @@ class _VipPosShellState extends State<VipPosShell> {
       );
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text('Đã nhập xong: thêm $added món, cập nhật $updated món.'),
         ),
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(content: Text('Lỗi đọc file Excel: $e')),
       );
     }
@@ -824,6 +824,7 @@ class _VipPosShellState extends State<VipPosShell> {
 
   Future<void> _exportAccountingExcel(
       List orders, List purchases, Map shopData) async {
+    final messenger = ScaffoldMessenger.of(context);
     try {
       final excel = xls.Excel.createExcel();
       const sheetName = 'Bao_Cao_Ban_Hang';
@@ -874,8 +875,7 @@ class _VipPosShellState extends State<VipPosShell> {
             '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
         final items = _parseItems(o['items']);
 
-        for (final itRaw in items) {
-          final it = itRaw as Map;
+        for (final it in items) {
           final name = (it['name'] ?? 'Món').toString();
           final price = (it['price'] as int?) ?? 0;
           final qty = (it['qty'] as int?) ?? 1;
@@ -959,7 +959,7 @@ class _VipPosShellState extends State<VipPosShell> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(content: Text('Lỗi xuất Excel: $e')),
       );
     }
@@ -970,10 +970,10 @@ class _VipPosShellState extends State<VipPosShell> {
     await FirebaseFirestore.instance.runTransaction((tx) async {
       final snap = await tx.get(ref);
       final data = _asMap(snap.data()) ?? {};
-      final items = List.from(_parseItems(data['items']));
-      final i = items.indexWhere((e) => (e as Map)['id'] == item['id']);
+      final items = List>.from(_parseItems(data['items']));
+      final i = items.indexWhere((e) => e['id'] == item['id']);
       if (i >= 0) {
-        final cur = Map<String, dynamic>.from(items[i] as Map);
+        final cur = Map<String, dynamic>.from(items[i]);
         cur['qty'] = ((cur['qty'] as int?) ?? 1) + 1;
         items[i] = cur;
       } else {
@@ -1008,10 +1008,11 @@ class _VipPosShellState extends State<VipPosShell> {
     final ref = _tablesCol.doc('${zoneId}_$idx');
     await FirebaseFirestore.instance.runTransaction((tx) async {
       final snap = await tx.get(ref);
-      final items = List.from(_parseItems(_asMap(snap.data())?['items']));
-      final i = items.indexWhere((e) => (e as Map)['id'] == id);
+      final items = List>.from(
+          _parseItems(_asMap(snap.data())?['items']));
+      final i = items.indexWhere((e) => e['id'] == id);
       if (i < 0) return;
-      final cur = Map<String, dynamic>.from(items[i] as Map);
+      final cur = Map<String, dynamic>.from(items[i]);
       final q = (cur['qty'] as int?) ?? 1;
       if (q <= 1) {
         items.removeAt(i);
@@ -1028,7 +1029,7 @@ class _VipPosShellState extends State<VipPosShell> {
   void _checkoutTable({
     required String zoneId,
     required int idx,
-    required List items,
+    required List> items,
     required Map shopData,
   }) async {
     if (items.isEmpty) return;
@@ -1036,8 +1037,7 @@ class _VipPosShellState extends State<VipPosShell> {
     final code = 'BH${_billSeq.toString().padLeft(5, '0')}';
     int total = 0;
     int totalCost = 0;
-    for (final raw in items) {
-      final m = raw as Map;
+    for (final m in items) {
       final q = (m['qty'] as int?) ?? 1;
       total += ((m['price'] as int?) ?? 0) * q;
       totalCost += ((m['cost'] as int?) ?? 0) * q;
@@ -1079,7 +1079,7 @@ class _VipPosShellState extends State<VipPosShell> {
     required String tableName,
     required String createdAtText,
     required String cashier,
-    required List items,
+    required List> items,
     required int total,
     required int cashGiven,
     required String method,
@@ -1101,7 +1101,6 @@ class _VipPosShellState extends State<VipPosShell> {
     b.writeln('--------------------------------');
     int totalQty = 0;
     for (final raw in items) {
-      if (raw is! Map) continue;
       final q = (raw['qty'] as int?) ?? 1;
       final p = (raw['price'] as int?) ?? 0;
       totalQty += q;
@@ -1119,7 +1118,7 @@ class _VipPosShellState extends State<VipPosShell> {
   void _openReceiptSheet({
     required String billCode,
     required String tableName,
-    required List items,
+    required List> items,
     required int total,
     required String method,
     required Map shopData,
@@ -1145,9 +1144,8 @@ class _VipPosShellState extends State<VipPosShell> {
     final shopPhone = (shopData['shopPhone'] ?? '081 9914199').toString();
 
     int totalQty = 0;
-    final parsed = [];
+    final parsed = >[];
     for (final raw in items) {
-      if (raw is! Map) continue;
       final q = (raw['qty'] as int?) ?? 1;
       final p = (raw['price'] as int?) ?? 0;
       totalQty += q;
@@ -1264,7 +1262,7 @@ class _VipPosShellState extends State<VipPosShell> {
                             children: [
                               Expanded(
                                   flex: 5,
-                                  child: Text('${(row as Map)['name']}',
+                                  child: Text('${row['name']}',
                                       style: const TextStyle(fontSize: 16))),
                               Expanded(
                                   flex: 2,
@@ -1436,8 +1434,7 @@ class _VipPosShellState extends State<VipPosShell> {
 
             int totalQty = 0;
             int subtotal = 0;
-            for (final raw in items) {
-              final m = raw as Map;
+            for (final m in items) {
               final q = (m['qty'] as int?) ?? 1;
               final p = (m['price'] as int?) ?? 0;
               totalQty += q;
@@ -1551,7 +1548,7 @@ class _VipPosShellState extends State<VipPosShell> {
                             separatorBuilder: (_, __) =>
                                 const Divider(height: 1, color: Colors.black12),
                             itemBuilder: (_, i) {
-                              final m = items[i] as Map;
+                              final m = items[i];
                               final id = (m['id'] ?? '').toString();
                               final qty = (m['qty'] as int?) ?? 1;
                               final price = (m['price'] as int?) ?? 0;
@@ -1837,14 +1834,13 @@ class _VipPosShellState extends State<VipPosShell> {
 
               int totalQty = 0;
               int subtotal = 0;
-              final qtyMap = {};
-              for (final raw in items) {
-                final m = raw as Map;
+              final qtyMap = <Object?, int>{};
+              for (final m in items) {
                 final k = (m['qty'] as int?) ?? 1;
                 final p = (m['price'] as int?) ?? 0;
                 totalQty += k;
                 subtotal += p * k;
-                qtyMap[m['id']] = ((qtyMap[m['id']] as int?) ?? 0) + k;
+                qtyMap[m['id']] = (qtyMap[m['id']] ?? 0) + k;
               }
 
               final filtered = menu.where((raw) {
@@ -2029,7 +2025,7 @@ class _VipPosShellState extends State<VipPosShell> {
                               itemBuilder: (_, i) {
                                 final m = filtered[i] as Map;
                                 final id = (m['id'] ?? '').toString();
-                                final qty = (qtyMap[id] as int?) ?? 0;
+                                final qty = qtyMap[id] ?? 0;
                                 final img = (m['imageUrl'] ?? '').toString();
                                 return InkWell(
                                   onTap: () => _addItemToTable(zoneId, idx, m),
@@ -2456,7 +2452,7 @@ class _VipPosShellState extends State<VipPosShell> {
                         'note': noteCtrl.text.trim(),
                         'imageUrl': imgVal.trim(),
                       };
-                      final next = List.from(menu
+                      final next = List>.from(menu
                           .map((e) => Map<String, dynamic>.from(e as Map)));
                       if (existing == null) {
                         next.add(rec);
@@ -2561,11 +2557,11 @@ class _VipPosShellState extends State<VipPosShell> {
               .limit(300)
               .snapshots(),
           builder: (context, ordSnap) {
-            final dayOrders = [];
+            final dayOrders = >[];
             int netSales = 0;
-            final revMap = {};
-            final costMap = {};
-            final qtyMap = {};
+            final revMap = <String, int>{};
+            final costMap = <String, int>{};
+            final qtyMap = <String, int>{};
             for (final d in ordSnap.data?.docs ?? const []) {
               final m = _asMap(d.data());
               if (m == null || !_sameDay(m['createdAt'])) continue;
@@ -2579,19 +2575,19 @@ class _VipPosShellState extends State<VipPosShell> {
                   final q = (it['qty'] as int?) ?? 1;
                   final p = (it['price'] as int?) ?? 0;
                   final c = (it['cost'] as int?) ?? 0;
-                  revMap[name] = ((revMap[name] as int?) ?? 0) + p * q;
-                  costMap[name] = ((costMap[name] as int?) ?? 0) + c * q;
-                  qtyMap[name] = ((qtyMap[name] as int?) ?? 0) + q;
+                  revMap[name] = (revMap[name] ?? 0) + p * q;
+                  costMap[name] = (costMap[name] ?? 0) + c * q;
+                  qtyMap[name] = (qtyMap[name] ?? 0) + q;
                 }
               }
             }
             final itemStats = [
               for (final e in revMap.entries)
                 {
-                  'name': e.key.toString(),
-                  'qty': (qtyMap[e.key] as int?) ?? 0,
-                  'revenue': (e.value as int?) ?? 0,
-                  'cost': (costMap[e.key] as int?) ?? 0,
+                  'name': e.key,
+                  'qty': qtyMap[e.key] ?? 0,
+                  'revenue': e.value,
+                  'cost': costMap[e.key] ?? 0,
                 }
             ]..sort((a, b) => ((b['revenue'] as int?) ?? 0)
                 .compareTo((a['revenue'] as int?) ?? 0));
@@ -2602,7 +2598,7 @@ class _VipPosShellState extends State<VipPosShell> {
                   .limit(200)
                   .snapshots(),
               builder: (context, purSnap) {
-                final dayPurchases = [];
+                final dayPurchases = >[];
                 int totalImport = 0;
                 for (final d in purSnap.data?.docs ?? const []) {
                   final m = _asMap(d.data());
@@ -2997,7 +2993,7 @@ class _VipPosShellState extends State<VipPosShell> {
                       0,
                       (s, e) =>
                           s +
-                          (((e as Map)['price'] as int?) ?? 0) *
+                          ((e['price'] as int?) ?? 0) *
                               ((e['qty'] as int?) ?? 1));
                   return InkWell(
                     onTap: () => _openTableOrderScreen(
@@ -3121,7 +3117,7 @@ class _VipPosShellState extends State<VipPosShell> {
     final sum = _counterCart.fold<int>(
         0,
         (s, e) =>
-            s + (((e as Map)['price'] as int?) ?? 0) * ((e['qty'] as int?) ?? 1));
+            s + ((e['price'] as int?) ?? 0) * ((e['qty'] as int?) ?? 1));
     final allGroups = ['TẤT CẢ', ...groups.map((e) => e.toString())];
     final filtered = menu.where((raw) {
       final m = raw as Map;
@@ -3260,10 +3256,10 @@ class _VipPosShellState extends State<VipPosShell> {
                     : () async {
                         _billSeq += 1;
                         final code = 'BH${_billSeq.toString().padLeft(5, '0')}';
-                        final items = List.from(_counterCart);
+                        final items =
+                            List>.from(_counterCart);
                         int totalCost = 0;
-                        for (final raw in items) {
-                          final it = raw as Map;
+                        for (final it in items) {
                           totalCost += ((it['cost'] as int?) ?? 0) *
                               ((it['qty'] as int?) ?? 1);
                         }
