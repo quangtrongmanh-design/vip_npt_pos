@@ -360,7 +360,7 @@ class _VipPosShellState extends State<VipPosShell> {
   int _billSeq = 21;
   int _poSeq = 3;
 
-  final List> _counterCart = [];
+  final _counterCart = >[];
   BannerAd? _bannerAd;
   bool _bannerLoaded = false;
 
@@ -3257,7 +3257,7 @@ class _VipPosShellState extends State<VipPosShell> {
                         _billSeq += 1;
                         final code = 'BH${_billSeq.toString().padLeft(5, '0')}';
                         final items =
-                            List>.from(_counterCart);
+                            List>.from((_counterCart);
                         int totalCost = 0;
                         for (final it in items) {
                           totalCost += ((it['cost'] as int?) ?? 0) *
