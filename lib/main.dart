@@ -1,11 +1,13 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:excel/excel.dart' as xls;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 String? _initError;
@@ -161,7 +163,7 @@ class _VipPosShellState extends State<VipPosShell> {
   int _bottomTab = 0; // 0: Trang chủ, 1: Báo cáo, 2: Kiểm soát, 3: Thiết lập
   int _homeMode = 0; // 0: Hub, 1: Sơ đồ bàn xanh, 2: Tại quầy
   String _zoneId = 'via_he';
-  String _selectedGroup = 'COFFEE';
+  String _selectedGroup = 'TẤT CẢ';
   String _policy = 'Tại cửa hàng';
   String _paymentMethod = 'Tiền mặt';
   DateTime _day = DateTime.now();
@@ -388,6 +390,147 @@ class _VipPosShellState extends State<VipPosShell> {
     if (ts is! Timestamp) return true;
     final dt = ts.toDate();
     return dt.year == _day.year && dt.month == _day.month && dt.day == _day.day;
+  }
+
+  Future<void> _exportAccountingExcel(
+      List orders, List purchases, Map shopData) async {
+    try {
+      final excel = xls.Excel.createExcel();
+      const sheetName = 'Bao_Cao_Ban_Hang';
+      final sheet = excel[sheetName];
+      excel.setDefaultSheet(sheetName);
+      if (excel.tables.containsKey('Sheet1')) {
+        excel.delete('Sheet1');
+      }
+
+      final shopName = (shopData['shopName'] ?? 'VIP COFFEE').toString();
+      final shopAddr =
+          (shopData['shopAddress'] ?? 'Ấp Thắng Lợi, xã Vĩnh Tuy, tỉnh An Giang')
+              .toString();
+      final now = DateTime.now();
+      final dateStr =
+          '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
+
+      sheet.appendRow(
+          [xls.TextCellValue('ĐƠN VỊ: $shopName ($shopAddr)')]);
+      sheet.appendRow([xls.TextCellValue('BÁO CÁO BÁN HÀNG')]);
+      sheet.appendRow([
+        xls.TextCellValue(
+            'Ngày lập: $dateStr  |  Mã đơn vị: ${widget.shopCode}  |  Đơn vị tính: VNĐ')
+      ]);
+      sheet.appendRow([xls.TextCellValue('')]);
+      sheet.appendRow([
+        xls.TextCellValue('Ngày tháng năm'),
+        xls.TextCellValue('Số phiếu'),
+        xls.TextCellValue('Tên hàng hóa'),
+        xls.TextCellValue('Đơn giá'),
+        xls.TextCellValue('Số lượng'),
+        xls.TextCellValue('Doanh thu'),
+        xls.TextCellValue('Giá vốn'),
+        xls.TextCellValue('Lợi nhuận'),
+      ]);
+
+      int totalQty = 0;
+      int totalRev = 0;
+      int totalCost = 0;
+      int totalProfit = 0;
+
+      for (final raw in orders) {
+        final o = raw as Map;
+        final bill = _safeBillCode(o);
+        final ts = o['createdAt'];
+        final dt = ts is Timestamp ? ts.toDate() : now;
+        final rowDate =
+            '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+        final items = _parseItems(o['items']);
+
+        for (final itRaw in items) {
+          final it = itRaw as Map;
+          final name = (it['name'] ?? 'Món').toString();
+          final price = (it['price'] as int?) ?? 0;
+          final qty = (it['qty'] as int?) ?? 1;
+          final unitCost = (it['cost'] as int?) ?? 0;
+          final rev = price * qty;
+          final cost = unitCost * qty;
+          final profit = rev - cost;
+
+          totalQty += qty;
+          totalRev += rev;
+          totalCost += cost;
+          totalProfit += profit;
+
+          sheet.appendRow([
+            xls.TextCellValue(rowDate),
+            xls.TextCellValue(bill),
+            xls.TextCellValue(name),
+            xls.IntCellValue(price),
+            xls.IntCellValue(qty),
+            xls.IntCellValue(rev),
+            xls.IntCellValue(cost),
+            xls.IntCellValue(profit),
+          ]);
+        }
+      }
+
+      sheet.appendRow([
+        xls.TextCellValue('TỔNG CỘNG'),
+        xls.TextCellValue(''),
+        xls.TextCellValue(''),
+        xls.TextCellValue(''),
+        xls.IntCellValue(totalQty),
+        xls.IntCellValue(totalRev),
+        xls.IntCellValue(totalCost),
+        xls.IntCellValue(totalProfit),
+      ]);
+
+      if (purchases.isNotEmpty) {
+        sheet.appendRow([xls.TextCellValue('')]);
+        sheet.appendRow([xls.TextCellValue('BẢNG KÊ NHẬP KHO TRONG NGÀY')]);
+        sheet.appendRow([
+          xls.TextCellValue('Ngày tháng năm'),
+          xls.TextCellValue('Số phiếu'),
+          xls.TextCellValue('Nhà cung cấp'),
+          xls.TextCellValue('Mặt hàng'),
+          xls.TextCellValue('Trạng thái'),
+          xls.TextCellValue('Tiền nhập'),
+        ]);
+        for (final raw in purchases) {
+          final p = raw as Map;
+          final ts = p['createdAt'];
+          final dt = ts is Timestamp ? ts.toDate() : now;
+          final rowDate =
+              '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+          sheet.appendRow([
+            xls.TextCellValue(rowDate),
+            xls.TextCellValue((p['poCode'] ?? '').toString()),
+            xls.TextCellValue((p['supplier'] ?? '').toString()),
+            xls.TextCellValue((p['itemName'] ?? '').toString()),
+            xls.TextCellValue((p['status'] ?? 'Đã nhập').toString()),
+            xls.IntCellValue((p['total'] as int?) ?? 0),
+          ]);
+        }
+      }
+
+      final bytes = excel.encode();
+      if (bytes == null) return;
+
+      final dir = await getTemporaryDirectory();
+      final fileName =
+          'Bao_Cao_Ban_Hang_${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}.xlsx';
+      final file = File('${dir.path}/$fileName');
+      await file.writeAsBytes(bytes, flush: true);
+
+      if (!mounted) return;
+      await Share.shareXFiles(
+        [XFile(file.path)],
+        text: 'Báo cáo bán hàng $shopName ($dateStr)',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Lỗi xuất Excel: $e')),
+      );
+    }
   }
 
   void _addItemToTable(String zoneId, int idx, Map item) async {
@@ -1777,24 +1920,12 @@ class _VipPosShellState extends State<VipPosShell> {
     );
   }
 
-  Widget _miniAction(IconData icon, String label, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      child: Column(
-        children: [
-          Icon(icon, color: Colors.black54, size: 22),
-          Text(label,
-              style: const TextStyle(fontSize: 10, color: Colors.black54)),
-        ],
-      ),
-    );
-  }
-
   void _openProductSheet(List menu, List groups, Map? existing) {
     final nameCtrl =
         TextEditingController(text: existing?['name']?.toString() ?? '');
     final grpCtrl = TextEditingController(
-        text: existing?['group']?.toString() ?? _selectedGroup);
+        text: existing?['group']?.toString() ??
+            (_selectedGroup == 'TẤT CẢ' ? 'COFFEE' : _selectedGroup));
     final priceCtrl =
         TextEditingController(text: existing?['price']?.toString() ?? '20000');
     final costCtrl =
@@ -1952,31 +2083,6 @@ class _VipPosShellState extends State<VipPosShell> {
     );
   }
 
-  void _exportCsv(List orders, List purchases, List itemStats) {
-    final b = StringBuffer();
-    b.writeln('\uFEFFTenMon,DoanhThu,GiaVon,LoiNhuan');
-    for (final raw in itemStats) {
-      final m = raw as Map;
-      final rev = (m['revenue'] as int?) ?? 0;
-      final cost = (m['cost'] as int?) ?? 0;
-      b.writeln('"${m['name']}",$rev,$cost,${rev - cost}');
-    }
-    b.writeln('\nLoai,Ma,NoiDung,SoTien');
-    for (final raw in orders) {
-      final o = raw as Map;
-      b.writeln(
-          'BAN_LE,${_safeBillCode(o)},"${o['tableName']}",${o['total'] ?? 0}');
-    }
-    for (final raw in purchases) {
-      final p = raw as Map;
-      b.writeln(
-          'NHAP_KHO,${p['poCode']},"${p['supplier']} - ${p['itemName']}",${p['total'] ?? 0}');
-    }
-    Clipboard.setData(ClipboardData(text: utf8.decode(utf8.encode(b.toString()))));
-    ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Đã copy CSV UTF-8 BOM để dán Excel.')));
-  }
-
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<DocumentSnapshot>(
@@ -2057,11 +2163,11 @@ class _VipPosShellState extends State<VipPosShell> {
                 if (_bottomTab == 0) {
                   if (_homeMode == 0) {
                     body = _hubView(
-                        menu, groups, dayOrders, dayPurchases, itemStats);
+                        menu, groups, dayOrders, dayPurchases, shopData);
                   } else if (_homeMode == 1) {
                     body = _greenTablesView(counts, menu, groups, shopData);
                   } else {
-                    body = _counterView(menu, shopData);
+                    body = _counterView(menu, groups, shopData);
                   }
                 } else if (_bottomTab == 1) {
                   body = _reportPieView(
@@ -2138,7 +2244,7 @@ class _VipPosShellState extends State<VipPosShell> {
   }
 
   Widget _hubView(
-      List menu, List groups, List orders, List purchases, List itemStats) {
+      List menu, List groups, List orders, List purchases, Map shopData) {
     return Padding(
       padding: const EdgeInsets.all(14),
       child: GridView.count(
@@ -2153,7 +2259,7 @@ class _VipPosShellState extends State<VipPosShell> {
           _hubBtn(Icons.bar_chart, 'Báo cáo', const Color(0xFFFF9800),
               () => setState(() => _bottomTab = 1)),
           _hubBtn(Icons.file_download, 'Xuất Excel', const Color(0xFF1E88E5),
-              () => _exportCsv(orders, purchases, itemStats)),
+              () => _exportAccountingExcel(orders, purchases, shopData)),
           _hubBtn(Icons.inventory_2, 'Nhập kho', const Color(0xFF8E24AA),
               _openPurchaseDialog),
           _hubBtn(Icons.receipt_long, 'Kiểm soát', const Color(0xFF757575),
@@ -2370,48 +2476,134 @@ class _VipPosShellState extends State<VipPosShell> {
     );
   }
 
-  Widget _counterView(List menu, Map shopData) {
+  Widget _counterView(List menu, List groups, Map shopData) {
     final sum = _counterCart.fold<int>(
         0,
         (s, e) =>
             s + (((e as Map)['price'] as int?) ?? 0) * ((e['qty'] as int?) ?? 1));
+    final allGroups = ['TẤT CẢ', ...groups.map((e) => e.toString())];
+    final filtered = menu.where((raw) {
+      final m = raw as Map;
+      return _selectedGroup == 'TẤT CẢ' || (m['group'] ?? '') == _selectedGroup;
+    }).toList();
+
     return Column(
       children: [
         Expanded(
-          child: GridView.builder(
-            padding: const EdgeInsets.all(10),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                childAspectRatio: 1.35,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8),
-            itemCount: menu.length,
-            itemBuilder: (_, i) {
-              final m = menu[i] as Map;
-              return Card(
-                child: InkWell(
-                  onTap: () => setState(() => _counterCart.add({
-                        'id': m['id'],
-                        'name': m['name'],
-                        'price': m['price'],
-                        'cost': m['cost'] ?? 0,
-                        'qty': 1,
-                      })),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text('${m['name']}',
-                          style: const TextStyle(
-                              fontSize: 16, fontWeight: FontWeight.w800)),
-                      Text(_vnd((m['price'] as int?) ?? 0),
-                          style: const TextStyle(
-                              color: Color(0xFF008A1E),
-                              fontWeight: FontWeight.w900)),
-                    ],
-                  ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 108,
+                child: ListView.builder(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  itemCount: allGroups.length,
+                  itemBuilder: (_, i) {
+                    final label = allGroups[i];
+                    final active = _selectedGroup == label;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => setState(() => _selectedGroup = label),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              vertical: 14, horizontal: 6),
+                          decoration: BoxDecoration(
+                            color: active
+                                ? const Color(0xFFFF9800)
+                                : const Color(0xFFF6F6F8),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: active
+                                  ? const Color(0xFFFF9800)
+                                  : Colors.grey.shade300,
+                            ),
+                          ),
+                          child: Text(
+                            label,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: active ? Colors.white : Colors.black87,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
+              ),
+              Expanded(
+                child: GridView.builder(
+                  padding: const EdgeInsets.fromLTRB(4, 6, 10, 10),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    childAspectRatio: 0.72,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                  ),
+                  itemCount: filtered.length,
+                  itemBuilder: (_, i) {
+                    final m = filtered[i] as Map;
+                    final img = (m['imageUrl'] ?? '').toString();
+                    return InkWell(
+                      onTap: () => setState(() => _counterCart.add({
+                            'id': m['id'],
+                            'name': m['name'],
+                            'price': m['price'],
+                            'cost': m['cost'] ?? m['importPrice'] ?? 0,
+                            'qty': 1,
+                          })),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.grey.shade200),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: img.startsWith('http')
+                                  ? Image.network(img, fit: BoxFit.cover)
+                                  : Container(
+                                      color: const Color(0xFFFFF3E0),
+                                      child: const Icon(Icons.local_cafe,
+                                          size: 46, color: Color(0xFF3E1800)),
+                                    ),
+                            ),
+                            Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(10, 10, 10, 12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('${m['name']}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700)),
+                                  const SizedBox(height: 6),
+                                  Text(_vnd((m['price'] as int?) ?? 0),
+                                      style: const TextStyle(
+                                          fontSize: 16,
+                                          color: Color(0xFFFF9800),
+                                          fontWeight: FontWeight.w800)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
         ),
         Container(
@@ -2421,7 +2613,8 @@ class _VipPosShellState extends State<VipPosShell> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text('Quầy: ${_counterCart.length} món • ${_vnd(sum)}',
-                  style: const TextStyle(fontWeight: FontWeight.w900)),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w900, color: Color(0xFF1E88E5))),
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFFFF9800),
@@ -2432,12 +2625,20 @@ class _VipPosShellState extends State<VipPosShell> {
                         _billSeq += 1;
                         final code = 'BH${_billSeq.toString().padLeft(5, '0')}';
                         final items = List.from(_counterCart);
+                        int totalCost = 0;
+                        for (final raw in items) {
+                          final it = raw as Map;
+                          totalCost += ((it['cost'] as int?) ?? 0) *
+                              ((it['qty'] as int?) ?? 1);
+                        }
                         await _ordersCol.add({
                           'billCode': code,
                           'tableName': 'Quầy / Mang đi',
                           'items': items,
                           'total': sum,
                           'cashGiven': sum,
+                          'totalCost': totalCost,
+                          'profit': sum - totalCost,
                           'paymentMethod': _paymentMethod,
                           'paidBy': widget.actorName,
                           'createdAt': FieldValue.serverTimestamp(),
