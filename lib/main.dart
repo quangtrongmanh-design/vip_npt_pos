@@ -191,10 +191,8 @@ class _GateScreenState extends State<GateScreen> {
   }
 
   String _makeShopCode(String name, String pin) {
-    final clean = name
-        .trim()
-        .toUpperCase()
-        .replaceAll(RegExp(r'[^A-Z0-9]'), '');
+    final clean =
+        name.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
     final prefix = clean.isEmpty ? 'VIP' : clean;
     return '${prefix}_$pin';
   }
@@ -232,7 +230,7 @@ class _GateScreenState extends State<GateScreen> {
         await fs.collection('shops').doc(targetShopCode).set({
           'ownerName': name,
           'ownerPin': pin,
-          'shopName': name,
+          'shopName': 'VIP COFFEE',
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
       }
@@ -350,8 +348,9 @@ class VipPosShell extends StatefulWidget {
 }
 
 class _VipPosShellState extends State<VipPosShell> {
+  // 0: Trang chủ, 1: Báo cáo, 2: Hướng dẫn, 3: Thiết lập
   int _bottomTab = 0;
-  int _homeMode = 0;
+  int _homeMode = 0; // 0: Hub, 1: Tại bàn, 2: Tại quầy
   String _zoneId = 'via_he';
   String _selectedGroup = 'TẤT CẢ';
   String _policy = 'Tại cửa hàng';
@@ -360,97 +359,31 @@ class _VipPosShellState extends State<VipPosShell> {
   int _billSeq = 21;
   int _poSeq = 3;
 
-  final _counterCart = >[];
-  final _counterHeldOrders = >[];
+  final List> _counterCart = >[];
+  final List> _counterHeldOrders =
+      >[];
   String? _activeCounterHeldId;
   int _counterHeldSeq = 1;
 
-  // Cấu hình VietQR (mặc định Tiền mặt, cho phép sửa STK/Chủ TK/Ngân hàng)
+  String _reportFilter = 'day'; // 'day' | 'week' | 'month' | 'year'
+
+  // Cấu hình VietQR
   String _bankBin = '970407';
   String _bankName = 'Ngân hàng TMCP Kỹ thương Việt Nam';
   String _bankAccount = '';
   String _bankOwner = '';
-  String _selectedPaymentMethod = 'cash'; // 'cash' | 'transfer'
-String _reportFilter = 'day'; // 'day' | 'week' | 'month' | 'year'
 
-Card(
-          child: ListTile(
-            leading: const Icon(Icons.qr_code_2, color: Color(0xFF008A1E)),
-            title: const Text('Cấu hình VietQR',
-                style: TextStyle(fontWeight: FontWeight.w800)),
-            subtitle: Text(
-              _bankAccount.isEmpty
-                  ? 'Chưa nhập STK / Chủ tài khoản'
-                  : '$_bankName • $_bankAccount • $_bankOwner',
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _editBankConfigDialog,
-          ),
-        ),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.print, color: Color(0xFF1E88E5)),
-            title: const Text('Thiết lập in hóa đơn',
-                style: TextStyle(fontWeight: FontWeight.w800)),
-            subtitle: Text(
-              '$_shopName • K$_printerPaperMm • ${_printerId.isEmpty ? 'Chưa có ID máy in' : _printerId}',
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _editPrintConfigDialog,
-          ),
-        ),
-  
-List> _filterOrdersByPeriod(List> orders) {
-  final now = DateTime.now();
-  return orders.where((o) {
-    final raw = o['createdAt'];
-    final dt = raw is DateTime
-        ? raw
-        : (raw is Timestamp ? raw.toDate() : DateTime.tryParse('$raw') ?? now);
-    if (_reportFilter == 'day') {
-      return dt.year == now.year && dt.month == now.month && dt.day == now.day;
-    } else if (_reportFilter == 'week') {
-      final startOfWeek = DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
-      return dt.isAfter(startOfWeek.subtract(const Duration(seconds: 1)));
-    } else if (_reportFilter == 'month') {
-      return dt.year == now.year && dt.month == now.month;
-    } else {
-      return dt.year == now.year;
-    }
-  }).toList();
-}
-  
   // Cấu hình in hóa đơn (chỉ in khi bấm biểu tượng máy in)
   String _shopName = 'VIP COFFEE';
   String _shopAddress = 'Ấp Thắng Lợi, xã Vĩnh Tuy, An Giang';
+  String _shopPhone = '081 9914199';
   String _printerId = '';
   int _printerPaperMm = 58; // 58 hoặc 80
 
-  void _syncShopConfigs(Map<String, dynamic>? shopData) {
-    if (shopData == null) return;
-    _bankBin = (shopData['bankBin'] ?? _bankBin).toString().trim();
-    _bankName = (shopData['bankName'] ?? _bankName).toString().trim();
-    _bankAccount = (shopData['bankAccount'] ?? _bankAccount).toString().trim();
-    _bankOwner = (shopData['bankOwner'] ?? _bankOwner).toString().trim();
-
-    _shopName = (shopData['shopName'] ?? _shopName).toString().trim();
-    _shopAddress = (shopData['shopAddress'] ?? _shopAddress).toString().trim();
-    _printerId = (shopData['printerId'] ?? _printerId).toString().trim();
-    final paper = shopData['printerPaperMm'];
-    if (paper is int && (paper == 58 || paper == 80)) {
-      _printerPaperMm = paper;
-    }
-  }
-  
-  final _counterCart = >[];
-  // Danh sách đơn chờ/đã lưu tại quầy: mỗi phần tử có {'id', 'label', 'note', 'items'}
-  final _counterHeldOrders = >[];
-  String? _activeCounterHeldId;
-  int _counterHeldSeq = 1;
   BannerAd? _bannerAd;
   bool _bannerLoaded = false;
 
-  final _defaultGroups = [
+  final List<String> _defaultGroups = [
     'COFFEE',
     'TRÀ',
     'NƯỚC HOA QUẢ',
@@ -462,7 +395,7 @@ List> _filterOrdersByPeriod(List> orders) {
     'SẠC XE ĐIỆN',
   ];
 
-  final _defaultMenu = [
+  final List> _defaultMenu = [
     {
       'id': 'm1',
       'name': 'Bạc Xỉu',
@@ -578,7 +511,40 @@ List> _filterOrdersByPeriod(List> orders) {
   @override
   void initState() {
     super.initState();
+    _loadLocalConfigs();
     _loadBanner();
+  }
+
+  Future<void> _loadLocalConfigs() async {
+    final p = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _bankBin = p.getString('bank_bin') ?? _bankBin;
+      _bankName = p.getString('bank_name') ?? _bankName;
+      _bankAccount = p.getString('bank_account') ?? _bankAccount;
+      _bankOwner = p.getString('bank_owner') ?? _bankOwner;
+      _shopName = p.getString('print_shop_name') ?? _shopName;
+      _shopAddress = p.getString('print_shop_address') ?? _shopAddress;
+      _printerId = p.getString('print_printer_id') ?? _printerId;
+      final paper = p.getInt('print_printer_paper_mm');
+      if (paper == 58 || paper == 80) _printerPaperMm = paper!;
+    });
+  }
+
+  void _syncShopConfigs(Map<String, dynamic> shopData) {
+    if (shopData.isEmpty) return;
+    _bankBin = (shopData['bankBin'] ?? _bankBin).toString().trim();
+    _bankName = (shopData['bankName'] ?? _bankName).toString().trim();
+    _bankAccount = (shopData['bankAccount'] ?? _bankAccount).toString().trim();
+    _bankOwner = (shopData['bankOwner'] ?? _bankOwner).toString().trim();
+    _shopName = (shopData['shopName'] ?? _shopName).toString().trim();
+    _shopAddress = (shopData['shopAddress'] ?? _shopAddress).toString().trim();
+    _shopPhone = (shopData['shopPhone'] ?? _shopPhone).toString().trim();
+    _printerId = (shopData['printerId'] ?? _printerId).toString().trim();
+    final paper = shopData['printerPaperMm'];
+    if (paper is int && (paper == 58 || paper == 80)) {
+      _printerPaperMm = paper;
+    }
   }
 
   void _loadBanner() {
@@ -632,7 +598,7 @@ List> _filterOrdersByPeriod(List> orders) {
   }
 
   List> _parseItems(Object? raw) {
-    if (raw is! List) return const [];
+    if (raw is! List) return const >[];
     return raw
         .where((e) => e is Map)
         .map((e) => Map<String, dynamic>.from(e as Map))
@@ -660,7 +626,7 @@ List> _filterOrdersByPeriod(List> orders) {
     return '$dd-$mm-${dt.year} $hh:$min';
   }
 
-  String _safeBillCode(Map o) {
+  String _safeBillCode(Map<String, dynamic> o) {
     final raw = o['billCode'];
     if (raw != null &&
         raw.toString().trim().isNotEmpty &&
@@ -681,6 +647,59 @@ List> _filterOrdersByPeriod(List> orders) {
     if (ts is! Timestamp) return true;
     final dt = ts.toDate();
     return dt.year == _day.year && dt.month == _day.month && dt.day == _day.day;
+  }
+
+  List> _filterOrdersByPeriod(
+      List> orders) {
+    final now = DateTime.now();
+    return orders.where((o) {
+      final raw = o['createdAt'];
+      final dt = raw is DateTime
+          ? raw
+          : (raw is Timestamp
+              ? raw.toDate()
+              : DateTime.tryParse('$raw') ?? now);
+      if (_reportFilter == 'day') {
+        return dt.year == now.year && dt.month == now.month && dt.day == now.day;
+      } else if (_reportFilter == 'week') {
+        final startOfWeek = DateTime(now.year, now.month, now.day)
+            .subtract(Duration(days: now.weekday - 1));
+        return dt.isAfter(startOfWeek.subtract(const Duration(seconds: 1)));
+      } else if (_reportFilter == 'month') {
+        return dt.year == now.year && dt.month == now.month;
+      } else {
+        return dt.year == now.year;
+      }
+    }).toList();
+  }
+
+  Map<String, Map<String, num>> _buildSummaryByPeriod(
+    List> orders,
+    String mode, // 'month' | 'quarter' | 'year'
+  ) {
+    final map = <String, Map<String, num>>{};
+    for (final o in orders) {
+      final raw = o['createdAt'];
+      final dt = raw is DateTime
+          ? raw
+          : (raw is Timestamp
+              ? raw.toDate()
+              : DateTime.tryParse('$raw') ?? DateTime.now());
+      final key = mode == 'year'
+          ? 'Năm ${dt.year}'
+          : mode == 'quarter'
+              ? 'Q${((dt.month - 1) ~/ 3) + 1}/${dt.year}'
+              : 'T${dt.month.toString().padLeft(2, '0')}/${dt.year}';
+      final rev = (o['total'] as num?) ?? 0;
+      final cost = (o['totalCost'] as num?) ?? (o['cost'] as num?) ?? 0;
+      final entry = map.putIfAbsent(
+          key, () => {'count': 0, 'rev': 0, 'cost': 0, 'profit': 0});
+      entry['count'] = entry['count']! + 1;
+      entry['rev'] = entry['rev']! + rev;
+      entry['cost'] = entry['cost']! + cost;
+      entry['profit'] = entry['profit']! + (rev - cost);
+    }
+    return map;
   }
 
   Future<void> _pickDishPhoto({
@@ -707,7 +726,7 @@ List> _filterOrdersByPeriod(List> orders) {
     }
   }
 
-  void _openSubDeviceDialog({String? docId, Map? existing}) {
+  void _openSubDeviceDialog({String? docId, Map<String, dynamic>? existing}) {
     final nameCtrl =
         TextEditingController(text: existing?['name']?.toString() ?? '');
     final pinCtrl =
@@ -786,8 +805,281 @@ List> _filterOrdersByPeriod(List> orders) {
     );
   }
 
+  Future<void> _editBankConfigDialog() async {
+    final bankCtrl = TextEditingController(text: _bankName);
+    final binCtrl = TextEditingController(text: _bankBin);
+    final accCtrl = TextEditingController(text: _bankAccount);
+    final ownerCtrl = TextEditingController(text: _bankOwner);
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cấu hình VietQR'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                  controller: bankCtrl,
+                  decoration:
+                      const InputDecoration(labelText: 'Tên ngân hàng')),
+              TextField(
+                  controller: binCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Mã BIN')),
+              TextField(
+                  controller: accCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration:
+                      const InputDecoration(labelText: 'Số tài khoản (STK)')),
+              TextField(
+                controller: ownerCtrl,
+                textCapitalization: TextCapitalization.characters,
+                decoration:
+                    const InputDecoration(labelText: 'Tên chủ tài khoản'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Hủy')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Lưu')),
+        ],
+      ),
+    );
+
+    if (saved != true) return;
+    final nextBin = binCtrl.text.trim().isEmpty ? '970407' : binCtrl.text.trim();
+    final nextBank = bankCtrl.text.trim();
+    final nextAcc = accCtrl.text.trim();
+    final nextOwner = ownerCtrl.text.trim().toUpperCase();
+
+    setState(() {
+      _bankBin = nextBin;
+      _bankName = nextBank;
+      _bankAccount = nextAcc;
+      _bankOwner = nextOwner;
+    });
+
+    final p = await SharedPreferences.getInstance();
+    await p.setString('bank_bin', nextBin);
+    await p.setString('bank_name', nextBank);
+    await p.setString('bank_account', nextAcc);
+    await p.setString('bank_owner', nextOwner);
+
+    try {
+      await _shopRef.set({
+        'bankBin': nextBin,
+        'bankName': nextBank,
+        'bankAccount': nextAcc,
+        'bankOwner': nextOwner,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  Future<void> _openVietQrDialog(
+      {required String orderCode, required int amount}) async {
+    if (_bankAccount.isEmpty || _bankOwner.isEmpty) {
+      await _editBankConfigDialog();
+      if (_bankAccount.isEmpty || _bankOwner.isEmpty) return;
+    }
+    final content = 'Thanh toan HD $orderCode';
+    final qrUrl =
+        'https://img.vietqr.io/image/$_bankBin-$_bankAccount-compact2.png'
+        '?amount=$amount&addInfo=${Uri.encodeComponent(content)}'
+        '&accountName=${Uri.encodeComponent(_bankOwner)}';
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('VietQR • $orderCode'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Image.network(
+                qrUrl,
+                height: 220,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => const Text(
+                    'Không tải được ảnh VietQR, kiểm tra kết nối mạng.'),
+              ),
+              const SizedBox(height: 8),
+              Text('Số tiền: ${_vnd(amount)}'),
+              Text('Nội dung: $content'),
+              Text('Ngân hàng: $_bankName'),
+              Text('STK: $_bankAccount'),
+              Text('Chủ TK: $_bankOwner'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await _editBankConfigDialog();
+            },
+            child: const Text('Sửa STK'),
+          ),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Xong')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editPrintConfigDialog() async {
+    final nameCtrl = TextEditingController(text: _shopName);
+    final addrCtrl = TextEditingController(text: _shopAddress);
+    final printerCtrl = TextEditingController(text: _printerId);
+    int paperMm = _printerPaperMm;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Thiết lập in hóa đơn'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                    controller: nameCtrl,
+                    decoration:
+                        const InputDecoration(labelText: 'Tên cửa hàng')),
+                TextField(
+                    controller: addrCtrl,
+                    decoration: const InputDecoration(labelText: 'Địa chỉ quán')),
+                TextField(
+                  controller: printerCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'ID máy in (MAC / IP:Port / ID)',
+                    hintText: 'VD: 192.168.1.200:9100',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<int>(
+                  value: paperMm,
+                  decoration: const InputDecoration(labelText: 'Khổ giấy'),
+                  items: const [
+                    DropdownMenuItem(value: 58, child: Text('K58 (58mm)')),
+                    DropdownMenuItem(value: 80, child: Text('K80 (80mm)')),
+                  ],
+                  onChanged: (v) => setLocal(() => paperMm = v ?? 58),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Hủy')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Lưu')),
+          ],
+        ),
+      ),
+    );
+
+    if (saved != true) return;
+    final nextName =
+        nameCtrl.text.trim().isEmpty ? 'VIP COFFEE' : nameCtrl.text.trim();
+    final nextAddr = addrCtrl.text.trim();
+    final nextId = printerCtrl.text.trim();
+
+    setState(() {
+      _shopName = nextName;
+      _shopAddress = nextAddr;
+      _printerId = nextId;
+      _printerPaperMm = paperMm;
+    });
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('print_shop_name', nextName);
+    await prefs.setString('print_shop_address', nextAddr);
+    await prefs.setString('print_printer_id', nextId);
+    await prefs.setInt('print_printer_paper_mm', paperMm);
+
+    try {
+      await _shopRef.set({
+        'shopName': nextName,
+        'shopAddress': nextAddr,
+        'printerId': nextId,
+        'printerPaperMm': paperMm,
+        'autoPrintReceipt': false,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  Future<void> _printReceiptManual({
+    required String orderCode,
+    required String paymentLabel,
+    required List> items,
+    required int totalAmount,
+  }) async {
+    final id = _printerId.trim();
+    if (id.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Chưa nhập ID máy in trong Thiết lập > In hóa đơn.')),
+      );
+      return;
+    }
+
+    final lines = <String>[
+      _shopName,
+      if (_shopAddress.isNotEmpty) _shopAddress,
+      'HD: $orderCode | K$_printerPaperMm | $paymentLabel',
+      '--------------------------------',
+      for (final it in items)
+        '${it['name']} x${it['qty'] ?? 1} = ${_vnd(((it['price'] as num?)?.toInt() ?? 0) * ((it['qty'] as num?)?.toInt() ?? 1))}',
+      '--------------------------------',
+      'TONG: ${_vnd(totalAmount)}',
+    ];
+
+    try {
+      final isTcp = RegExp(r'^\d{1,3}(\.\d{1,3}){3}:\d+$').hasMatch(id);
+      if (isTcp) {
+        final parts = id.split(':');
+        final socket = await Socket.connect(
+          parts[0],
+          int.parse(parts[1]),
+          timeout: const Duration(seconds: 4),
+        );
+        socket.write('${lines.join('\n')}\n\n\n');
+        await socket.flush();
+        await socket.close();
+      } else {
+        await Clipboard.setData(ClipboardData(text: lines.join('\n')));
+      }
+      await _logAction('IN_HÓA_ĐƠN', orderCode, 'Máy in: $id');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(isTcp
+              ? 'Đã gửi lệnh in $orderCode tới $id.'
+              : 'Đã sao chép mẫu in cho ID $id (dán/in qua app máy in).'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Lỗi gửi lệnh in: $e')),
+      );
+    }
+  }
+
   Future<void> _importProductsFromExcel(
-      List currentMenu, List currentGroups) async {
+      List<dynamic> currentMenu, List<dynamic> currentGroups) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final result = await FilePicker.platform.pickFiles(
@@ -908,8 +1200,8 @@ List> _filterOrdersByPeriod(List> orders) {
     }
   }
 
-  Future<void> _exportAccountingExcel(
-      List orders, List purchases, Map shopData) async {
+  Future<void> _exportAccountingExcel(List> orders,
+      List> purchases, Map<String, dynamic> shopData) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final excel = xls.Excel.createExcel();
@@ -920,22 +1212,43 @@ List> _filterOrdersByPeriod(List> orders) {
         excel.delete('Sheet1');
       }
 
-      final shopName = (shopData['shopName'] ?? 'VIP COFFEE').toString();
-      final shopAddr =
-          (shopData['shopAddress'] ?? 'Ấp Thắng Lợi, xã Vĩnh Tuy, tỉnh An Giang')
-              .toString();
+      final shopName = (shopData['shopName'] ?? _shopName).toString();
+      final shopAddr = (shopData['shopAddress'] ?? _shopAddress).toString();
       final now = DateTime.now();
       final dateStr =
           '${now.day.toString().padLeft(2, '0')}/${now.month.toString().padLeft(2, '0')}/${now.year}';
 
-      sheet.appendRow(
-          [xls.TextCellValue('ĐƠN VỊ: $shopName ($shopAddr)')]);
+      sheet.appendRow([xls.TextCellValue('ĐƠN VỊ: $shopName ($shopAddr)')]);
       sheet.appendRow([xls.TextCellValue('BÁO CÁO BÁN HÀNG')]);
       sheet.appendRow([
         xls.TextCellValue(
             'Ngày lập: $dateStr  |  Mã đơn vị: ${widget.shopCode}  |  Đơn vị tính: VNĐ')
       ]);
       sheet.appendRow([xls.TextCellValue('')]);
+
+      // Bảng tóm tắt Tháng / Quý / Năm ở đầu sheet
+      sheet.appendRow([xls.TextCellValue('BẢNG TÓM TẮT THÁNG / QUÝ / NĂM')]);
+      sheet.appendRow([
+        xls.TextCellValue('Kỳ'),
+        xls.TextCellValue('Số đơn'),
+        xls.TextCellValue('Doanh thu'),
+        xls.TextCellValue('Giá vốn'),
+        xls.TextCellValue('Lợi nhuận'),
+      ]);
+      for (final mode in const ['month', 'quarter', 'year']) {
+        final summary = _buildSummaryByPeriod(orders, mode);
+        summary.forEach((k, v) {
+          sheet.appendRow([
+            xls.TextCellValue(k),
+            xls.IntCellValue((v['count'] ?? 0).toInt()),
+            xls.IntCellValue((v['rev'] ?? 0).toInt()),
+            xls.IntCellValue((v['cost'] ?? 0).toInt()),
+            xls.IntCellValue((v['profit'] ?? 0).toInt()),
+          ]);
+        });
+      }
+      sheet.appendRow([xls.TextCellValue('')]);
+      sheet.appendRow([xls.TextCellValue('CHI TIẾT HÓA ĐƠN')]);
       sheet.appendRow([
         xls.TextCellValue('Ngày tháng năm'),
         xls.TextCellValue('Số phiếu'),
@@ -952,8 +1265,7 @@ List> _filterOrdersByPeriod(List> orders) {
       int totalCost = 0;
       int totalProfit = 0;
 
-      for (final raw in orders) {
-        final o = raw as Map;
+      for (final o in orders) {
         final bill = _safeBillCode(o);
         final ts = o['createdAt'];
         final dt = ts is Timestamp ? ts.toDate() : now;
@@ -1001,17 +1313,8 @@ List> _filterOrdersByPeriod(List> orders) {
 
       if (purchases.isNotEmpty) {
         sheet.appendRow([xls.TextCellValue('')]);
-        sheet.appendRow([xls.TextCellValue('BẢNG KÊ NHẬP KHO TRONG NGÀY')]);
-        sheet.appendRow([
-          xls.TextCellValue('Ngày tháng năm'),
-          xls.TextCellValue('Số phiếu'),
-          xls.TextCellValue('Nhà cung cấp'),
-          xls.TextCellValue('Mặt hàng'),
-          xls.TextCellValue('Trạng thái'),
-          xls.TextCellValue('Tiền nhập'),
-        ]);
-        for (final raw in purchases) {
-          final p = raw as Map;
+        sheet.appendRow([xls.TextCellValue('BẢNG KÊ NHẬP KHO')]);
+        for (final p in purchases) {
           final ts = p['createdAt'];
           final dt = ts is Timestamp ? ts.toDate() : now;
           final rowDate =
@@ -1051,7 +1354,7 @@ List> _filterOrdersByPeriod(List> orders) {
     }
   }
 
-  void _addItemToTable(String zoneId, int idx, Map item) async {
+  void _addItemToTable(String zoneId, int idx, Map<String, dynamic> item) async {
     final ref = _tablesCol.doc('${zoneId}_$idx');
     await FirebaseFirestore.instance.runTransaction((tx) async {
       final snap = await tx.get(ref);
@@ -1112,10 +1415,11 @@ List> _filterOrdersByPeriod(List> orders) {
     await _logAction('GIẢM_MÓN', '${_unitTitle(zoneId)} $idx', 'Giảm/xóa 1 món');
   }
 
-  void _addCounterItem(Map item) {
+  void _addCounterItem(Map<String, dynamic> item) {
     setState(() {
       final id = (item['id'] ?? '').toString();
-      final idx = _counterCart.indexWhere((e) => (e['id'] ?? '').toString() == id);
+      final idx =
+          _counterCart.indexWhere((e) => (e['id'] ?? '').toString() == id);
       if (idx >= 0) {
         final cur = Map<String, dynamic>.from(_counterCart[idx]);
         cur['qty'] = ((cur['qty'] as int?) ?? 1) + 1;
@@ -1136,7 +1440,8 @@ List> _filterOrdersByPeriod(List> orders) {
 
   void _changeCounterItemQty(String id, int delta) {
     setState(() {
-      final idx = _counterCart.indexWhere((e) => (e['id'] ?? '').toString() == id);
+      final idx =
+          _counterCart.indexWhere((e) => (e['id'] ?? '').toString() == id);
       if (idx < 0) return;
       final cur = Map<String, dynamic>.from(_counterCart[idx]);
       final nextQty = ((cur['qty'] as int?) ?? 1) + delta;
@@ -1149,57 +1454,287 @@ List> _filterOrdersByPeriod(List> orders) {
     });
   }
 
-  void _removeCounterItem(String id) {
+  void _saveCounterHeldOrder() {
+    if (_counterCart.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Giỏ tại quầy đang trống.')),
+      );
+      return;
+    }
     setState(() {
-      _counterCart.removeWhere((e) => (e['id'] ?? '').toString() == id);
+      final snapshotItems = _counterCart
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (_activeCounterHeldId != null) {
+        final idx = _counterHeldOrders
+            .indexWhere((e) => e['id'] == _activeCounterHeldId);
+        if (idx >= 0) {
+          _counterHeldOrders[idx] = {
+            ..._counterHeldOrders[idx],
+            'items': snapshotItems,
+          };
+        }
+      } else {
+        final id = 'held_${DateTime.now().millisecondsSinceEpoch}';
+        final label = 'Thẻ #$_counterHeldSeq';
+        _counterHeldSeq++;
+        _counterHeldOrders.add({
+          'id': id,
+          'label': label,
+          'items': snapshotItems,
+        });
+      }
+      _counterCart.clear();
+      _activeCounterHeldId = null;
     });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Đã lưu đơn vào Thẻ chờ.')),
+    );
   }
 
-  Widget _qtyStepper({
-    required int qty,
-    required VoidCallback onMinus,
-    required VoidCallback onPlus,
-  }) {
-    return Container(
-      decoration: BoxDecoration(
-        color: const Color(0xFFF6F6F8),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.grey.shade300),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkWell(
-            onTap: onMinus,
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Icon(Icons.remove, size: 18, color: Color(0xFFE53935)),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text(
-              '$qty',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
-            ),
-          ),
-          InkWell(
-            onTap: onPlus,
-            child: const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Icon(Icons.add, size: 18, color: Color(0xFF008A1E)),
-            ),
-          ),
-        ],
+  void _openCounterHeldOrdersSheet() {
+    showModalBottomSheet(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(12),
+          children: [
+            const Text('Danh sách Thẻ chờ tại quầy',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            if (_counterHeldOrders.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(20),
+                child: Center(child: Text('Chưa có thẻ chờ nào.')),
+              ),
+            for (final h in _counterHeldOrders)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.confirmation_number,
+                      color: Color(0xFFFF9800)),
+                  title: Text('${h['label']}'),
+                  subtitle: Text(
+                      '${_parseItems(h['items']).fold<int>(0, (s, e) => s + ((e['qty'] as int?) ?? 1))} món'),
+                  onTap: () {
+                    setState(() {
+                      _counterCart
+                        ..clear()
+                        ..addAll(_parseItems(h['items'])
+                            .map((e) => Map<String, dynamic>.from(e)));
+                      _activeCounterHeldId = h['id']?.toString();
+                      _homeMode = 2;
+                      _bottomTab = 0;
+                    });
+                    Navigator.pop(ctx);
+                  },
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    onPressed: () {
+                      setState(() {
+                        _counterHeldOrders
+                            .removeWhere((e) => e['id'] == h['id']);
+                      });
+                      Navigator.pop(ctx);
+                    },
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
-  
+
+  void _openCounterOrderSummaryScreen(Map<String, dynamic> shopData) {
+    final billCode = 'BH${(_billSeq + 1).toString().padLeft(5, '0')}';
+    String method = _paymentMethod;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setLocal) {
+            int subtotal = 0;
+            for (final m in _counterCart) {
+              subtotal +=
+                  ((m['price'] as int?) ?? 0) * ((m['qty'] as int?) ?? 1);
+            }
+            return Scaffold(
+              appBar: AppBar(
+                backgroundColor: const Color(0xFFFF9800),
+                foregroundColor: Colors.white,
+                title: Text('Xem đơn Quầy • $billCode'),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.print),
+                    tooltip: 'In hóa đơn',
+                    onPressed: _counterCart.isEmpty
+                        ? null
+                        : () => _printReceiptManual(
+                              orderCode: billCode,
+                              paymentLabel: method,
+                              items: _counterCart,
+                              totalAmount: subtotal,
+                            ),
+                  ),
+                ],
+              ),
+              body: Column(
+                children: [
+                  Expanded(
+                    child: ListView.separated(
+                      itemCount: _counterCart.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final m = _counterCart[i];
+                        final id = (m['id'] ?? '').toString();
+                        final qty = (m['qty'] as int?) ?? 1;
+                        final price = (m['price'] as int?) ?? 0;
+                        return ListTile(
+                          title: Text('${m['name']}'),
+                          subtitle: Text(_vnd(price)),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(Icons.remove_circle_outline),
+                                onPressed: () {
+                                  _changeCounterItemQty(id, -1);
+                                  setLocal(() {});
+                                },
+                              ),
+                              Text('$qty',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800)),
+                              IconButton(
+                                icon: const Icon(Icons.add_circle_outline),
+                                onPressed: () {
+                                  _changeCounterItemQty(id, 1);
+                                  setLocal(() {});
+                                },
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Container(
+                    color: Colors.white,
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            ChoiceChip(
+                              label: const Text('Tiền mặt'),
+                              selected: method == 'Tiền mặt',
+                              onSelected: (_) =>
+                                  setLocal(() => method = 'Tiền mặt'),
+                            ),
+                            const SizedBox(width: 8),
+                            ChoiceChip(
+                              label: const Text('Chuyển khoản'),
+                              selected: method == 'Chuyển khoản',
+                              onSelected: (_) async {
+                                setLocal(() => method = 'Chuyển khoản');
+                                await _openVietQrDialog(
+                                    orderCode: billCode, amount: subtotal);
+                              },
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('Tổng cộng',
+                                style: TextStyle(
+                                    fontSize: 16, fontWeight: FontWeight.w700)),
+                            Text(_vnd(subtotal),
+                                style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFF1E88E5))),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFFF9800),
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: _counterCart.isEmpty
+                                ? null
+                                : () async {
+                                    _billSeq += 1;
+                                    final code =
+                                        'BH${_billSeq.toString().padLeft(5, '0')}';
+                                    final items = _counterCart
+                                        .map((e) => Map<String, dynamic>.from(e))
+                                        .toList();
+                                    int totalCost = 0;
+                                    for (final it in items) {
+                                      totalCost += ((it['cost'] as int?) ?? 0) *
+                                          ((it['qty'] as int?) ?? 1);
+                                    }
+                                    await _ordersCol.add({
+                                      'billCode': code,
+                                      'tableName': 'Quầy / Mang đi',
+                                      'items': items,
+                                      'total': subtotal,
+                                      'cashGiven': subtotal,
+                                      'totalCost': totalCost,
+                                      'profit': subtotal - totalCost,
+                                      'paymentMethod': method,
+                                      'paidBy': widget.actorName,
+                                      'createdAt': FieldValue.serverTimestamp(),
+                                    });
+                                    setState(() {
+                                      _paymentMethod = method;
+                                      _counterCart.clear();
+                                      if (_activeCounterHeldId != null) {
+                                        _counterHeldOrders.removeWhere((e) =>
+                                            e['id'] == _activeCounterHeldId);
+                                        _activeCounterHeldId = null;
+                                      }
+                                    });
+                                    if (!ctx.mounted) return;
+                                    Navigator.pop(ctx);
+                                    _openReceiptSheet(
+                                      billCode: code,
+                                      tableName: 'Quầy',
+                                      items: items,
+                                      total: subtotal,
+                                      method: method,
+                                      shopData: shopData,
+                                      cashier: widget.actorName,
+                                      cashGiven: subtotal,
+                                    );
+                                  },
+                            child: const Text('Thanh toán'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
   void _checkoutTable({
     required String zoneId,
     required int idx,
     required List> items,
-    required Map shopData,
+    required Map<String, dynamic> shopData,
   }) async {
     if (items.isEmpty) return;
     _billSeq += 1;
@@ -1252,13 +1787,11 @@ List> _filterOrdersByPeriod(List> orders) {
     required int total,
     required int cashGiven,
     required String method,
-    required Map shopData,
+    required Map<String, dynamic> shopData,
   }) {
-    final name = (shopData['shopName'] ?? 'Vip coffee').toString();
-    final addr =
-        (shopData['shopAddress'] ?? 'ấp Thắng Lợi, Vĩnh Tuy, An Giang')
-            .toString();
-    final phone = (shopData['shopPhone'] ?? '081 9914199').toString();
+    final name = (shopData['shopName'] ?? _shopName).toString();
+    final addr = (shopData['shopAddress'] ?? _shopAddress).toString();
+    final phone = (shopData['shopPhone'] ?? _shopPhone).toString();
     final b = StringBuffer();
     b.writeln(name);
     b.writeln(addr);
@@ -1290,27 +1823,24 @@ List> _filterOrdersByPeriod(List> orders) {
     required List> items,
     required int total,
     required String method,
-    required Map shopData,
+    required Map<String, dynamic> shopData,
     Object? createdAt,
     String? cashier,
     int? cashGiven,
   }) {
     final cleanCode =
         (billCode.isEmpty || billCode == 'null') ? 'BH00000' : billCode;
-    final cleanTable = (tableName.isEmpty || tableName == 'null')
-        ? 'Tại cửa hàng'
-        : tableName;
+    final cleanTable =
+        (tableName.isEmpty || tableName == 'null') ? 'Tại cửa hàng' : tableName;
     final cleanCashier =
         (cashier == null || cashier.isEmpty || cashier == 'null')
             ? widget.actorName
             : cashier;
     final dateText = _fmtDateTime(createdAt);
     final given = cashGiven ?? total;
-    final shopName = (shopData['shopName'] ?? 'Vip coffee').toString();
-    final shopAddr =
-        (shopData['shopAddress'] ?? 'ấp Thắng Lợi, Vĩnh Tuy, An Giang')
-            .toString();
-    final shopPhone = (shopData['shopPhone'] ?? '081 9914199').toString();
+    final shopName = (shopData['shopName'] ?? _shopName).toString();
+    final shopAddr = (shopData['shopAddress'] ?? _shopAddress).toString();
+    final shopPhone = (shopData['shopPhone'] ?? _shopPhone).toString();
 
     int totalQty = 0;
     final parsed = >[];
@@ -1382,8 +1912,7 @@ List> _filterOrdersByPeriod(List> orders) {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Ngày tạo',
-                              style: TextStyle(fontSize: 16)),
+                          const Text('Ngày tạo', style: TextStyle(fontSize: 16)),
                           Text(dateText, style: const TextStyle(fontSize: 16)),
                         ],
                       ),
@@ -1424,7 +1953,7 @@ List> _filterOrdersByPeriod(List> orders) {
                         ],
                       ),
                       const Divider(thickness: 1.2, color: Colors.black54),
-                      for (final row in parsed) ...[
+                      for (final row in parsed)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Row(
@@ -1447,7 +1976,6 @@ List> _filterOrdersByPeriod(List> orders) {
                             ],
                           ),
                         ),
-                      ],
                       const Divider(thickness: 1.2, color: Colors.black54),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1468,38 +1996,6 @@ List> _filterOrdersByPeriod(List> orders) {
                           Text(_vnd(total),
                               style: const TextStyle(
                                   fontSize: 17, fontWeight: FontWeight.w800)),
-                        ],
-                      ),
-                      const Divider(thickness: 1.2, color: Colors.black54),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text('Tổng thanh toán',
-                              style: TextStyle(
-                                  fontSize: 17, fontWeight: FontWeight.w800)),
-                          Text(_vnd(total),
-                              style: const TextStyle(
-                                  fontSize: 17, fontWeight: FontWeight.w800)),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('+ $method',
-                              style: const TextStyle(fontSize: 16)),
-                          Text(_vnd(total),
-                              style: const TextStyle(fontSize: 16)),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text('Tiền khách đưa',
-                              style: TextStyle(fontSize: 16)),
-                          Text(_vnd(given),
-                              style: const TextStyle(fontSize: 16)),
                         ],
                       ),
                     ],
@@ -1530,15 +2026,13 @@ List> _filterOrdersByPeriod(List> orders) {
                       IconButton(
                         icon: const Icon(Icons.print,
                             color: Color(0xFFFF9800), size: 30),
-                        tooltip: 'Ghi log in lại',
-                        onPressed: () {
-                          _logAction('IN_LẠI', cleanCode,
-                              'In lại hóa đơn $cleanCode (${_vnd(total)})');
-                          ScaffoldMessenger.of(ctx).showSnackBar(
-                            const SnackBar(
-                                content: Text('Đã ghi log in lại hóa đơn.')),
-                          );
-                        },
+                        tooltip: 'In hóa đơn',
+                        onPressed: () => _printReceiptManual(
+                          orderCode: cleanCode,
+                          paymentLabel: method,
+                          items: items,
+                          totalAmount: total,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -1574,684 +2068,14 @@ List> _filterOrdersByPeriod(List> orders) {
   void _openOrderSummaryScreen({
     required String zoneId,
     required int idx,
-    required List menu,
-    required List groups,
-    required Map shopData,
+    required List<dynamic> menu,
+    required List<dynamic> groups,
+    required Map<String, dynamic> shopData,
   }) {
     final tableDoc = _tablesCol.doc('${zoneId}_$idx');
     final billCode = 'BH${(_billSeq + 1).toString().padLeft(5, '0')}';
     final tableLabel = '${_zoneTitle(zoneId)} - ${_unitTitle(zoneId)} $idx';
-    TextEditingController? noteCtrl;
-    String lastNote = '';
-
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (ctx) => StreamBuilder<DocumentSnapshot>(
-          stream: tableDoc.snapshots(),
-          builder: (ctx, snap) {
-            final data = _asMap(snap.data?.data()) ?? {};
-            final items = _parseItems(data['items']);
-            final noteVal = (data['note'] ?? '').toString();
-            if (noteCtrl == null) {
-              noteCtrl = TextEditingController(text: noteVal);
-              lastNote = noteVal;
-            } else if (noteVal != lastNote && noteCtrl!.text == lastNote) {
-              noteCtrl!.text = noteVal;
-              lastNote = noteVal;
-            }
-
-            int totalQty = 0;
-            int subtotal = 0;
-            for (final m in items) {
-              final q = (m['qty'] as int?) ?? 1;
-              final p = (m['price'] as int?) ?? 0;
-              totalQty += q;
-              subtotal += p * q;
-            }
-
-            return Scaffold(
-              backgroundColor: const Color(0xFFF5F5F7),
-              appBar: AppBar(
-                backgroundColor: const Color(0xFFFF9800),
-                foregroundColor: Colors.white,
-                title: Row(
-                  children: [
-                    Text(billCode,
-                        style: const TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w700)),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(tableLabel,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 18, fontWeight: FontWeight.w800)),
-                    ),
-                  ],
-                ),
-                actions: [
-                  IconButton(
-                    icon: const Icon(Icons.person_add_alt_1),
-                    tooltip: 'Khách',
-                    onPressed: () {
-                      final nextGuests = ((data['guests'] as int?) ?? 1) + 1;
-                      tableDoc.set(
-                          {'guests': nextGuests}, SetOptions(merge: true));
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        SnackBar(content: Text('Số khách: $nextGuests')),
-                      );
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.edit_note),
-                    tooltip: 'Lưu ghi chú',
-                    onPressed: () {
-                      final txt = noteCtrl?.text.trim() ?? '';
-                      tableDoc.set({'note': txt}, SetOptions(merge: true));
-                      lastNote = txt;
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        const SnackBar(content: Text('Đã lưu ghi chú bàn.')),
-                      );
-                    },
-                  ),
-                ],
-              ),
-              body: Column(
-                children: [
-                  Container(
-                    color: Colors.white,
-                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 46,
-                          height: 46,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFF3E0),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(Icons.card_giftcard,
-                              color: Color(0xFFE53935)),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: SizedBox(
-                            height: 46,
-                            child: OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: const Color(0xFFFF9800),
-                                side: const BorderSide(
-                                    color: Color(0xFFFF9800), width: 1.4),
-                                shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8)),
-                              ),
-                              icon: const Icon(Icons.add, size: 22),
-                              label: const Text('Thêm món',
-                                  style: TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.w700)),
-                              onPressed: () {
-                                Navigator.pop(ctx);
-                                _openTableOrderScreen(
-                                  zoneId: zoneId,
-                                  idx: idx,
-                                  menu: menu,
-                                  groups: groups,
-                                  shopData: shopData,
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: items.isEmpty
-                        ? const Center(
-                            child: Text('Bàn chưa có món nào.',
-                                style: TextStyle(color: Colors.black54)))
-                        : ListView.separated(
-                            itemCount: items.length,
-                            separatorBuilder: (_, __) =>
-                                const Divider(height: 1, color: Colors.black12),
-                            itemBuilder: (_, i) {
-                              final m = items[i];
-                              final id = (m['id'] ?? '').toString();
-                              final qty = (m['qty'] as int?) ?? 1;
-                              final price = (m['price'] as int?) ?? 0;
-                              final lineTotal = price * qty;
-                              return Container(
-                                color: Colors.white,
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 16, vertical: 14),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          RichText(
-                                            text: TextSpan(
-                                              style: const TextStyle(
-                                                  color: Colors.black87,
-                                                  fontSize: 17),
-                                              children: [
-                                                TextSpan(
-                                                  text: '${qty}x ',
-                                                  style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w800),
-                                                ),
-                                                TextSpan(
-                                                  text: '${m['name']}',
-                                                  style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w700),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(_vnd(price),
-                                              style: const TextStyle(
-                                                  color: Colors.black54,
-                                                  fontSize: 14)),
-                                        ],
-                                      ),
-                                    ),
-                                    Text(_vnd(lineTotal),
-                                        style: const TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w800)),
-                                    const SizedBox(width: 12),
-                                    InkWell(
-                                      onTap: () =>
-                                          _removeOneFromTable(zoneId, idx, id),
-                                      child: const Icon(Icons.delete_outline,
-                                          color: Color(0xFFE53935), size: 22),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                  Container(
-                    color: const Color(0xFFFCE4EC),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: noteCtrl,
-                            decoration: const InputDecoration(
-                              isDense: true,
-                              border: InputBorder.none,
-                              hintText: 'Ghi chú đơn...',
-                              prefixText: 'Ghi chú: ',
-                              prefixStyle: TextStyle(
-                                  color: Color(0xFF880E4F),
-                                  fontWeight: FontWeight.w600),
-                            ),
-                            style: const TextStyle(
-                                color: Color(0xFF880E4F), fontSize: 15),
-                            onSubmitted: (v) {
-                              tableDoc.set(
-                                  {'note': v.trim()}, SetOptions(merge: true));
-                              lastNote = v.trim();
-                            },
-                          ),
-                        ),
-                        InkWell(
-                          onTap: () {
-                            noteCtrl?.clear();
-                            lastNote = '';
-                            tableDoc.set({'note': ''}, SetOptions(merge: true));
-                          },
-                          child: const CircleAvatar(
-                            radius: 13,
-                            backgroundColor: Color(0xFFE53935),
-                            child: Icon(Icons.close,
-                                size: 16, color: Colors.white),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    color: Colors.white,
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                    child: Column(
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text('Tạm tính',
-                                style: TextStyle(
-                                    color: Colors.black54, fontSize: 15)),
-                            Text(_vnd(subtotal),
-                                style: const TextStyle(
-                                    fontSize: 16, fontWeight: FontWeight.w700)),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            InkWell(
-                              onTap: () {
-                                _logAction('IN_TẠM_TÍNH', tableLabel,
-                                    'In tạm tính $billCode (${_vnd(subtotal)})');
-                                ScaffoldMessenger.of(ctx).showSnackBar(
-                                  const SnackBar(
-                                      content: Text('Đã ghi log in tạm tính.')),
-                                );
-                              },
-                              child: const Column(
-                                children: [
-                                  Icon(Icons.print_outlined,
-                                      color: Colors.black54, size: 26),
-                                  Text('In tạm tính',
-                                      style: TextStyle(
-                                          fontSize: 11, color: Colors.black54)),
-                                ],
-                              ),
-                            ),
-                            const Spacer(),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text('Tổng cộng ($totalQty)',
-                                    style: const TextStyle(
-                                        fontSize: 14, color: Colors.black54)),
-                                Text(_vnd(subtotal),
-                                    style: const TextStyle(
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.w900,
-                                        color: Color(0xFF1E88E5))),
-                              ],
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            SizedBox(
-                              width: 48,
-                              height: 48,
-                              child: OutlinedButton(
-                                style: OutlinedButton.styleFrom(
-                                  padding: EdgeInsets.zero,
-                                  backgroundColor: const Color(0xFFEDE7F6),
-                                  side: BorderSide.none,
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8)),
-                                ),
-                                onPressed: () => Navigator.pop(ctx),
-                                child: const Icon(Icons.keyboard_arrow_up,
-                                    color: Colors.black87),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: SizedBox(
-                                height: 48,
-                                child: OutlinedButton(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: const Color(0xFFFF9800),
-                                    side: const BorderSide(
-                                        color: Color(0xFFFF9800), width: 1.4),
-                                    shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(8)),
-                                  ),
-                                  onPressed: () {
-                                    tableDoc.set({
-                                      'note': noteCtrl?.text.trim() ?? '',
-                                      'updatedAt': FieldValue.serverTimestamp(),
-                                    }, SetOptions(merge: true));
-                                    Navigator.pop(ctx);
-                                  },
-                                  child: const Text('Lưu',
-                                      style: TextStyle(
-                                          fontSize: 17,
-                                          fontWeight: FontWeight.w800)),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: SizedBox(
-                                height: 48,
-                                child: ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: const Color(0xFFFF9800),
-                                    foregroundColor: Colors.white,
-                                    shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(8)),
-                                  ),
-                                  onPressed: items.isEmpty
-                                      ? null
-                                      : () {
-                                          Navigator.pop(ctx);
-                                          _checkoutTable(
-                                            zoneId: zoneId,
-                                            idx: idx,
-                                            items: items,
-                                            shopData: shopData,
-                                          );
-                                        },
-                                  child: const Text('Thanh toán',
-                                      style: TextStyle(
-                                          fontSize: 17,
-                                          fontWeight: FontWeight.w800)),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-SingleChildScrollView(
-  scrollDirection: Axis.horizontal,
-  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-  child: Row(
-    children: [
-      for (final item in const [
-        ['day', 'Ngày'],
-        ['week', 'Tuần'],
-        ['month', 'Tháng'],
-        ['year', 'Năm'],
-      ])
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: ChoiceChip(
-            label: Text(item[1]),
-            selected: _reportFilter == item[0],
-            onSelected: (_) => setState(() => _reportFilter = item[0]),
-          ),
-        ),
-    ],
-  ),
-),
-Widget _buildAreaFilterBar(
-      List<String> areas, String selected, ValueChanged<String> onPick) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      child: Row(
-        children: areas.map((area) {
-          final active = area == selected;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: ChoiceChip(
-              label: Text(area),
-              selected: active,
-              onSelected: (_) => onPick(area),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildCounterBottomBar() {
-    return SafeArea(
-      top: false,
-      bottom: true,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _openCounterOrderSummaryScreen,
-                icon: const Icon(Icons.receipt_long, size: 18),
-                label: const Text('Xem đơn',
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: ElevatedButton.icon(
-                onPressed: _saveCounterHeldOrder,
-                icon: const Icon(Icons.save_alt, size: 18),
-                label: const Text('Lưu',
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-Future<void> _editBankConfigDialog() async {
-  final bankCtrl = TextEditingController(text: _bankName);
-  final binCtrl = TextEditingController(text: _bankBin);
-  final accCtrl = TextEditingController(text: _bankAccount);
-  final ownerCtrl = TextEditingController(text: _bankOwner);
-
-  final saved = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('Cấu hình VietQR'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: bankCtrl, decoration: const InputDecoration(labelText: 'Tên ngân hàng')),
-            TextField(controller: binCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Mã BIN')),
-            TextField(controller: accCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Số tài khoản (STK)')),
-            TextField(
-              controller: ownerCtrl,
-              textCapitalization: TextCapitalization.characters,
-              decoration: const InputDecoration(labelText: 'Tên chủ tài khoản'),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
-        ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Lưu')),
-      ],
-    ),
-  );
-
-  if (saved != true) return;
-  setState(() {
-    _bankName = bankCtrl.text.trim();
-    _bankBin = binCtrl.text.trim().isEmpty ? '970407' : binCtrl.text.trim();
-    _bankAccount = accCtrl.text.trim();
-    _bankOwner = ownerCtrl.text.trim().toUpperCase();
-  });
-  await _saveShopBankConfigToCloud(
-    bankBin: _bankBin,
-    bankName: _bankName,
-    bankAccount: _bankAccount,
-    bankOwner: _bankOwner,
-  );
-}
-
-Future<void> _openVietQrDialog({required String orderCode, required int amount}) async {
-  if (_bankAccount.isEmpty || _bankOwner.isEmpty) {
-    final ok = await _editBankConfigDialog();
-    if (!ok && (_bankAccount.isEmpty || _bankOwner.isEmpty)) return;
-  }
-  final content = 'Thanh toán Hđ $orderCode';
-  final qrUrl =
-      'https://img.vietqr.io/image/$_bankBin-$_bankAccount-compact2.png'
-      '?amount=$amount&addInfo=${Uri.encodeComponent(content)}'
-      '&accountName=${Uri.encodeComponent(_bankOwner)}';
-
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text('VietQR • $orderCode'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Image.network(qrUrl, height: 220, fit: BoxFit.contain),
-            const SizedBox(height: 8),
-            Text('Số tiền: ${_formatMoney(amount)}đ'),
-            Text('Nội dung: $content'),
-            Text('Ngân hàng: $_bankName'),
-            Text('STK: $_bankAccount'),
-            Text('Chủ TK: $_bankOwner'),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () async {
-            Navigator.pop(ctx);
-            await _editBankConfigDialog();
-          },
-          child: const Text('Sửa STK'),
-        ),
-        ElevatedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Xong')),
-      ],
-    ),
-  );
-}
-
-Future<void> _printReceiptManual({
-  required String orderCode,
-  required String paymentLabel,
-  required List> items,
-  required int totalAmount,
-}) async {
-  final id = _printerId.trim();
-  if (id.isEmpty) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Chưa nhập ID máy in trong Thiết lập > In hóa đơn.')),
-    );
-    return;
-  }
-  final lines = <String>[
-    _shopName,
-    if (_shopAddress.isNotEmpty) _shopAddress,
-    'HD: $orderCode | K$_printerPaperMm | $paymentLabel',
-    '--------------------------------',
-    for (final it in items)
-      '${it['name']} x${it['qty'] ?? 1} = ${_formatMoney(((it['price'] as num?)?.toInt() ?? 0) * ((it['qty'] as num?)?.toInt() ?? 1))}d',
-    '--------------------------------',
-    'TONG: ${_formatMoney(totalAmount)}d',
-  ];
-  final isTcp = RegExp(r'^\d{1,3}(\.\d{1,3}){3}:\d+$').hasMatch(id);
-  if (isTcp) {
-    final parts = id.split(':');
-    final socket = await Socket.connect(parts[0], int.parse(parts[1]), timeout: const Duration(seconds: 4));
-    socket.write('${lines.join('\n')}\n\n\n');
-    await socket.flush();
-    await socket.close();
-  } else {
-    await _dispatchNativePrinter(mode: 'id', printerId: id, lines: lines);
-  }
-  if (!mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text('Đã in hóa đơn $orderCode qua máy in $id.')),
-  );
-}
-  
-Future<void> _editPrintConfigDialog() async {
-  final nameCtrl = TextEditingController(text: _shopName);
-  final addrCtrl = TextEditingController(text: _shopAddress);
-  final printerCtrl = TextEditingController(text: _printerId);
-  int paperMm = _printerPaperMm;
-
-  final saved = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setLocal) => AlertDialog(
-        title: const Text('Thiết lập in hóa đơn'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Tên cửa hàng')),
-              TextField(controller: addrCtrl, decoration: const InputDecoration(labelText: 'Địa chỉ quán')),
-              TextField(
-                controller: printerCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'ID máy in (MAC / IP:Port / ID)',
-                  hintText: 'VD: 192.168.1.200:9100',
-                ),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<int>(
-                value: paperMm,
-                decoration: const InputDecoration(labelText: 'Khổ giấy'),
-                items: const [
-                  DropdownMenuItem(value: 58, child: Text('K58 (58mm)')),
-                  DropdownMenuItem(value: 80, child: Text('K80 (80mm)')),
-                ],
-                onChanged: (v) => setLocal(() => paperMm = v ?? 58),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Lưu')),
-        ],
-      ),
-    ),
-  );
-
-  if (saved != true) return;
-  setState(() {
-    _shopName = nameCtrl.text.trim().isEmpty ? 'VIP COFFEE' : nameCtrl.text.trim();
-    _shopAddress = addrCtrl.text.trim();
-    _printerId = printerCtrl.text.trim();
-    _printerPaperMm = paperMm;
-  });
-  final prefs = await SharedPreferences.getInstance();
-  await prefs.setString('print_shop_name', _shopName);
-  await prefs.setString('print_shop_address', _shopAddress);
-  await prefs.setString('print_printer_id', _printerId);
-  await prefs.setInt('print_printer_paper_mm', _printerPaperMm);
-  await _saveShopPrintConfigToCloud(
-    shopName: _shopName,
-    shopAddress: _shopAddress,
-    printerId: _printerId,
-    printerPaperMm: _printerPaperMm,
-    autoPrintReceipt: false,
-  );
-}
-  
-  void _openTableOrderScreen({
-    required String zoneId,
-    required int idx,
-    required List menu,
-    required List groups,
-    required Map shopData,
-  }) {
-    final tableDoc = _tablesCol.doc('${zoneId}_$idx');
-    final tableLabel = '${_zoneTitle(zoneId)} - ${_unitTitle(zoneId)} $idx';
-    final billCode = 'BH${(_billSeq + 1).toString().padLeft(5, '0')}';
-
-    String grp = _selectedGroup;
-    String q = '';
-    String policy = _policy;
-    bool showSearch = false;
-    TextEditingController? noteCtrl;
-    String lastNote = '';
+    String method = _paymentMethod;
 
     Navigator.push(
       context,
@@ -2260,455 +2084,132 @@ Future<void> _editPrintConfigDialog() async {
           builder: (ctx, setLocal) => StreamBuilder<DocumentSnapshot>(
             stream: tableDoc.snapshots(),
             builder: (ctx, snap) {
-              final docData = _asMap(snap.data?.data()) ?? {};
-              final items = _parseItems(docData['items']);
-              final noteVal = (docData['note'] ?? '').toString();
-              if (noteCtrl == null) {
-                noteCtrl = TextEditingController(text: noteVal);
-                lastNote = noteVal;
-              } else if (noteVal != lastNote && noteCtrl!.text == lastNote) {
-                noteCtrl!.text = noteVal;
-                lastNote = noteVal;
-              }
-
-              int totalQty = 0;
+              final data = _asMap(snap.data?.data()) ?? {};
+              final items = _parseItems(data['items']);
               int subtotal = 0;
-              final qtyMap = <Object?, int>{};
               for (final m in items) {
-                final k = (m['qty'] as int?) ?? 1;
-                final p = (m['price'] as int?) ?? 0;
-                totalQty += k;
-                subtotal += p * k;
-                qtyMap[m['id']] = (qtyMap[m['id']] ?? 0) + k;
+                subtotal +=
+                    ((m['price'] as int?) ?? 0) * ((m['qty'] as int?) ?? 1);
               }
-
-              final filtered = menu.where((raw) {
-                final m = raw as Map;
-                final okG = grp == 'TẤT CẢ' || (m['group'] ?? '') == grp;
-                final okQ = q.trim().isEmpty ||
-                    (m['name'] ?? '')
-                        .toString()
-                        .toLowerCase()
-                        .contains(q.toLowerCase());
-                return okG && okQ;
-              }).toList();
-
               return Scaffold(
-                backgroundColor: Colors.white,
                 appBar: AppBar(
                   backgroundColor: const Color(0xFFFF9800),
                   foregroundColor: Colors.white,
-                  title: Text('$billCode  $tableLabel',
-                      style: const TextStyle(
-                          fontSize: 17, fontWeight: FontWeight.w800)),
+                  title: Text('$billCode • $tableLabel'),
                   actions: [
                     IconButton(
-                      icon: const Icon(Icons.person_add_alt_1),
-                      onPressed: () {
-                        final g = ((docData['guests'] as int?) ?? 1) + 1;
-                        tableDoc.set({'guests': g}, SetOptions(merge: true));
-                      },
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.check_box_outlined),
-                      onPressed: () {
-                        tableDoc.set({
-                          'note': noteCtrl?.text.trim() ?? '',
-                          'updatedAt': FieldValue.serverTimestamp(),
-                        }, SetOptions(merge: true));
-                        ScaffoldMessenger.of(ctx).showSnackBar(
-                          const SnackBar(content: Text('Đã lưu tạm đơn.')),
-                        );
-                      },
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.more_vert),
-                      onPressed: () => _openOrderSummaryScreen(
-                        zoneId: zoneId,
-                        idx: idx,
-                        menu: menu,
-                        groups: groups,
-                        shopData: shopData,
-                      ),
+                      icon: const Icon(Icons.print),
+                      tooltip: 'In hóa đơn',
+                      onPressed: items.isEmpty
+                          ? null
+                          : () => _printReceiptManual(
+                                orderCode: billCode,
+                                paymentLabel: method,
+                                items: items,
+                                totalAmount: subtotal,
+                              ),
                     ),
                   ],
                 ),
                 body: Column(
                   children: [
-                    Container(
-                      color: Colors.white,
-                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFFF3E0),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Icon(Icons.card_giftcard,
-                                  color: Color(0xFFE53935)),
-                            ),
-                            const SizedBox(width: 8),
-                            _topToolChip(
-                              icon: Icons.search,
-                              label: 'Tìm kiếm',
-                              onTap: () =>
-                                  setLocal(() => showSearch = !showSearch),
-                            ),
-                            const SizedBox(width: 8),
-                            _topToolChip(
-                              icon: Icons.local_offer_outlined,
-                              label: policy,
-                              showChevron: true,
-                              onTap: () => setLocal(() => policy =
-                                  policy == 'Tại cửa hàng'
-                                      ? 'Mang đi'
-                                      : 'Tại cửa hàng'),
-                            ),
-                            const SizedBox(width: 8),
-                            _topToolChip(
-                              icon: Icons.gavel,
-                              label: 'Chính sách',
-                              onTap: () {
-                                _policy = policy;
-                                ScaffoldMessenger.of(ctx).showSnackBar(
-                                  SnackBar(
-                                      content: Text('Chính sách: $policy')),
-                                );
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (showSearch)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
-                        child: TextField(
-                          autofocus: true,
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            prefixIcon: Icon(Icons.search),
-                            hintText: 'Tìm tên món...',
-                            border: OutlineInputBorder(),
-                          ),
-                          onChanged: (v) => setLocal(() => q = v),
-                        ),
-                      ),
                     Expanded(
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 108,
-                            child: ListView.builder(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 6),
-                              itemCount: groups.length,
-                              itemBuilder: (_, i) {
-                                final label = groups[i].toString();
-                                final active = grp == label;
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 8),
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(10),
-                                    onTap: () => setLocal(() {
-                                      grp = label;
-                                      _selectedGroup = label;
-                                    }),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          vertical: 14, horizontal: 6),
-                                      decoration: BoxDecoration(
-                                        color: active
-                                            ? const Color(0xFFFF9800)
-                                            : const Color(0xFFF6F6F8),
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color: active
-                                              ? const Color(0xFFFF9800)
-                                              : Colors.grey.shade300,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        label,
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w800,
-                                          color: active
-                                              ? Colors.white
-                                              : Colors.black87,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
+                      child: ListView.separated(
+                        itemCount: items.length,
+                        separatorBuilder: (_, __) => const Divider(height: 1),
+                        itemBuilder: (_, i) {
+                          final m = items[i];
+                          final id = (m['id'] ?? '').toString();
+                          final qty = (m['qty'] as int?) ?? 1;
+                          final price = (m['price'] as int?) ?? 0;
+                          return ListTile(
+                            title: Text('${m['name']}'),
+                            subtitle: Text(_vnd(price)),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  icon: const Icon(Icons.remove_circle_outline),
+                                  onPressed: () =>
+                                      _removeOneFromTable(zoneId, idx, id),
+                                ),
+                                Text('$qty',
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800)),
+                                IconButton(
+                                  icon: const Icon(Icons.add_circle_outline),
+                                  onPressed: () =>
+                                      _addItemToTable(zoneId, idx, m),
+                                ),
+                              ],
                             ),
-                          ),
-                          Expanded(
-                            child: GridView.builder(
-                              padding: const EdgeInsets.fromLTRB(4, 6, 10, 10),
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 2,
-                                childAspectRatio: 0.72,
-                                crossAxisSpacing: 10,
-                                mainAxisSpacing: 10,
-                              ),
-                              itemCount: filtered.length,
-                              itemBuilder: (_, i) {
-                                final m = filtered[i] as Map;
-                                final id = (m['id'] ?? '').toString();
-                                final qty = qtyMap[id] ?? 0;
-                                final img = (m['imageUrl'] ?? '').toString();
-                                return InkWell(
-                                  onTap: () => _addItemToTable(zoneId, idx, m),
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      color: Colors.white,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                          color: Colors.grey.shade200),
-                                    ),
-                                    clipBehavior: Clip.antiAlias,
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        Expanded(
-                                          child: Stack(
-                                            fit: StackFit.expand,
-                                            children: [
-                                              _buildDishImage(img),
-                                              if (qty > 0)
-                                                Positioned(
-                                                  top: 6,
-                                                  left: 6,
-                                                  child: CircleAvatar(
-                                                    radius: 13,
-                                                    backgroundColor:
-                                                        const Color(0xFF008A1E),
-                                                    child: Text('$qty',
-                                                        style: const TextStyle(
-                                                            color: Colors.white,
-                                                            fontSize: 12,
-                                                            fontWeight:
-                                                                FontWeight
-                                                                    .w900)),
-                                                  ),
-                                                ),
-                                              if (qty > 0)
-                                                Positioned(
-                                                  top: 6,
-                                                  right: 6,
-                                                  child: GestureDetector(
-                                                    onTap: () =>
-                                                        _removeOneFromTable(
-                                                            zoneId, idx, id),
-                                                    child: const CircleAvatar(
-                                                      radius: 13,
-                                                      backgroundColor:
-                                                          Colors.red,
-                                                      child: Icon(Icons.remove,
-                                                          size: 16,
-                                                          color: Colors.white),
-                                                    ),
-                                                  ),
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                        Padding(
-                                          padding: const EdgeInsets.fromLTRB(
-                                              10, 10, 10, 12),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text('${m['name']}',
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: const TextStyle(
-                                                      fontSize: 16,
-                                                      fontWeight:
-                                                          FontWeight.w700)),
-                                              const SizedBox(height: 6),
-                                              Text(
-                                                  _vnd((m['price'] as int?) ??
-                                                      0),
-                                                  style: const TextStyle(
-                                                      fontSize: 16,
-                                                      color: Color(0xFFFF9800),
-                                                      fontWeight:
-                                                          FontWeight.w800)),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Container(
-                      color: const Color(0xFFFCE4EC),
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: noteCtrl,
-                              decoration: const InputDecoration(
-                                isDense: true,
-                                border: InputBorder.none,
-                                hintText: 'Ghi chú...',
-                                prefixText: 'Ghi chú: ',
-                                prefixStyle: TextStyle(
-                                    color: Color(0xFF880E4F),
-                                    fontWeight: FontWeight.w600),
-                              ),
-                              style: const TextStyle(
-                                  color: Color(0xFF880E4F), fontSize: 15),
-                              onSubmitted: (v) {
-                                tableDoc.set({'note': v.trim()},
-                                    SetOptions(merge: true));
-                                lastNote = v.trim();
-                              },
-                            ),
-                          ),
-                          InkWell(
-                            onTap: () {
-                              noteCtrl?.clear();
-                              lastNote = '';
-                              tableDoc.set(
-                                  {'note': ''}, SetOptions(merge: true));
-                            },
-                            child: const CircleAvatar(
-                              radius: 13,
-                              backgroundColor: Color(0xFFE53935),
-                              child: Icon(Icons.close,
-                                  size: 16, color: Colors.white),
-                            ),
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     ),
                     Container(
                       color: Colors.white,
-                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                      padding: const EdgeInsets.all(14),
                       child: Column(
                         children: [
                           Row(
-                            crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              InkWell(
-                                onTap: () {
-                                  _logAction('IN_TẠM_TÍNH', tableLabel,
-                                      'In tạm tính $billCode (${_vnd(subtotal)})');
-                                  ScaffoldMessenger.of(ctx).showSnackBar(
-                                    const SnackBar(
-                                        content:
-                                            Text('Đã ghi log in tạm tính.')),
-                                  );
-                                },
-                                child: const Column(
-                                  children: [
-                                    Icon(Icons.print_outlined,
-                                        color: Colors.black54, size: 26),
-                                    Text('In tạm tính',
-                                        style: TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.black54)),
-                                  ],
-                                ),
+                              ChoiceChip(
+                                label: const Text('Tiền mặt'),
+                                selected: method == 'Tiền mặt',
+                                onSelected: (_) =>
+                                    setLocal(() => method = 'Tiền mặt'),
                               ),
-                              const Spacer(),
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  Text('Tổng cộng ($totalQty)',
-                                      style: const TextStyle(
-                                          fontSize: 14, color: Colors.black54)),
-                                  Text(_vnd(subtotal),
-                                      style: const TextStyle(
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.w900,
-                                          color: Color(0xFF1E88E5))),
-                                ],
+                              const SizedBox(width: 8),
+                              ChoiceChip(
+                                label: const Text('Chuyển khoản'),
+                                selected: method == 'Chuyển khoản',
+                                onSelected: (_) async {
+                                  setLocal(() => method = 'Chuyển khoản');
+                                  await _openVietQrDialog(
+                                      orderCode: billCode, amount: subtotal);
+                                },
                               ),
                             ],
                           ),
                           const SizedBox(height: 10),
                           Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Expanded(
-                                child: SizedBox(
-                                  height: 48,
-                                  child: OutlinedButton(
-                                    style: OutlinedButton.styleFrom(
-                                      foregroundColor: const Color(0xFFFF9800),
-                                      side: const BorderSide(
-                                          color: Color(0xFFFF9800), width: 1.4),
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(8)),
-                                    ),
-                                    onPressed: () {
+                              const Text('Tổng cộng',
+                                  style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700)),
+                              Text(_vnd(subtotal),
+                                  style: const TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w900,
+                                      color: Color(0xFF1E88E5))),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFFFF9800),
+                                foregroundColor: Colors.white,
+                              ),
+                              onPressed: items.isEmpty
+                                  ? null
+                                  : () {
+                                      setState(() => _paymentMethod = method);
                                       Navigator.pop(ctx);
-                                      _openOrderSummaryScreen(
+                                      _checkoutTable(
                                         zoneId: zoneId,
                                         idx: idx,
-                                        menu: menu,
-                                        groups: groups,
+                                        items: items,
                                         shopData: shopData,
                                       );
                                     },
-                                    child: const Text('Xem đơn',
-                                        style: TextStyle(
-                                            fontSize: 17,
-                                            fontWeight: FontWeight.w800)),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: SizedBox(
-                                  height: 48,
-                                  child: ElevatedButton(
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFFFF9800),
-                                      foregroundColor: Colors.white,
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(8)),
-                                    ),
-                                    onPressed: () {
-                                      tableDoc.set({
-                                        'note': noteCtrl?.text.trim() ?? '',
-                                        'updatedAt':
-                                            FieldValue.serverTimestamp(),
-                                      }, SetOptions(merge: true));
-                                      Navigator.pop(ctx);
-                                    },
-                                    child: const Text('Lưu',
-                                        style: TextStyle(
-                                            fontSize: 17,
-                                            fontWeight: FontWeight.w800)),
-                                  ),
-                                ),
-                              ),
-                            ],
+                              child: const Text('Thanh toán'),
+                            ),
                           ),
                         ],
                       ),
@@ -2723,41 +2224,130 @@ Future<void> _editPrintConfigDialog() async {
     );
   }
 
-  Widget _topToolChip({
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-    bool showChevron = false,
+  void _openTableOrderScreen({
+    required String zoneId,
+    required int idx,
+    required List<dynamic> menu,
+    required List<dynamic> groups,
+    required Map<String, dynamic> shopData,
   }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: onTap,
-      child: Container(
-        height: 44,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF6F6F8),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 19, color: Colors.black87),
-            const SizedBox(width: 6),
-            Text(label,
-                style:
-                    const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-            if (showChevron) ...[
-              const SizedBox(width: 4),
-              const Icon(Icons.keyboard_arrow_down,
-                  size: 18, color: Colors.black54),
-            ],
-          ],
+    final tableDoc = _tablesCol.doc('${zoneId}_$idx');
+    final tableLabel = '${_zoneTitle(zoneId)} - ${_unitTitle(zoneId)} $idx';
+    final billCode = 'BH${(_billSeq + 1).toString().padLeft(5, '0')}';
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (ctx) => StreamBuilder<DocumentSnapshot>(
+          stream: tableDoc.snapshots(),
+          builder: (ctx, snap) {
+            final docData = _asMap(snap.data?.data()) ?? {};
+            final items = _parseItems(docData['items']);
+            int totalQty = 0;
+            int subtotal = 0;
+            for (final m in items) {
+              final k = (m['qty'] as int?) ?? 1;
+              final p = (m['price'] as int?) ?? 0;
+              totalQty += k;
+              subtotal += p * k;
+            }
+            return Scaffold(
+              appBar: AppBar(
+                backgroundColor: const Color(0xFFFF9800),
+                foregroundColor: Colors.white,
+                title: Text('$billCode  $tableLabel'),
+              ),
+              body: Column(
+                children: [
+                  Expanded(
+                    child: GridView.builder(
+                      padding: const EdgeInsets.all(10),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        childAspectRatio: 0.78,
+                        crossAxisSpacing: 10,
+                        mainAxisSpacing: 10,
+                      ),
+                      itemCount: menu.length,
+                      itemBuilder: (_, i) {
+                        final m = Map<String, dynamic>.from(menu[i] as Map);
+                        return InkWell(
+                          onTap: () => _addItemToTable(zoneId, idx, m),
+                          child: Card(
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                    child: _buildDishImage(
+                                        (m['imageUrl'] ?? '').toString())),
+                                Padding(
+                                  padding: const EdgeInsets.all(8),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text('${m['name']}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700)),
+                                      Text(_vnd((m['price'] as int?) ?? 0),
+                                          style: const TextStyle(
+                                              color: Color(0xFFFF9800),
+                                              fontWeight: FontWeight.w800)),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Container(
+                    color: Colors.white,
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text('Tổng ($totalQty): ${_vnd(subtotal)}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 16)),
+                        ),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFFF9800),
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () {
+                            Navigator.pop(ctx);
+                            _openOrderSummaryScreen(
+                              zoneId: zoneId,
+                              idx: idx,
+                              menu: menu,
+                              groups: groups,
+                              shopData: shopData,
+                            );
+                          },
+                          child: const Text('Xem đơn'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
   }
 
-  void _openProductSheet(List menu, List groups, Map? existing) {
+  void _openProductSheet(List<dynamic> menu, List<dynamic> groups,
+      Map<String, dynamic>? existing) {
     final nameCtrl =
         TextEditingController(text: existing?['name']?.toString() ?? '');
     final grpCtrl = TextEditingController(
@@ -2813,7 +2403,7 @@ Future<void> _editPrintConfigDialog() async {
                     Expanded(
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.photo_library),
-                        label: const Text('Chọn ảnh / File'),
+                        label: const Text('Chọn ảnh'),
                         onPressed: () => _pickDishPhoto(
                           source: ImageSource.gallery,
                           onPicked: (uri) => setLocal(() => imgVal = uri),
@@ -2822,17 +2412,6 @@ Future<void> _editPrintConfigDialog() async {
                     ),
                   ],
                 ),
-                if (imgVal.isNotEmpty)
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.delete_outline,
-                          color: Colors.red, size: 18),
-                      label: const Text('Xóa ảnh',
-                          style: TextStyle(color: Colors.red)),
-                      onPressed: () => setLocal(() => imgVal = ''),
-                    ),
-                  ),
                 TextField(
                     controller: nameCtrl,
                     decoration: const InputDecoration(labelText: 'Tên món *')),
@@ -2880,7 +2459,7 @@ Future<void> _editPrintConfigDialog() async {
                       final g = grpCtrl.text.trim().isEmpty
                           ? 'COFFEE'
                           : grpCtrl.text.trim().toUpperCase();
-                      final rec = {
+                      final rec = <String, dynamic>{
                         'id': existing?['id'] ??
                             'm_${DateTime.now().millisecondsSinceEpoch}',
                         'name': name,
@@ -2900,12 +2479,11 @@ Future<void> _editPrintConfigDialog() async {
                             next.indexWhere((e) => e['id'] == existing['id']);
                         if (idx >= 0) next[idx] = rec;
                       }
-                      final nextG = List.from(groups);
+                      final nextG = List<String>.from(
+                          groups.map((e) => e.toString()));
                       if (!nextG.contains(g)) nextG.add(g);
                       await _shopRef.set({'menu': next, 'groups': nextG},
                           SetOptions(merge: true));
-                      await _logAction(existing == null ? 'THÊM_SP' : 'SỬA_SP',
-                          name, 'Giá bán: ${_vnd(rec['price'] as int)}');
                       if (ctx.mounted) Navigator.pop(ctx);
                     },
                     child: const Text('CẬP NHẬT'),
@@ -2959,8 +2537,6 @@ Future<void> _editPrintConfigDialog() async {
                 'createdBy': widget.actorName,
                 'createdAt': FieldValue.serverTimestamp(),
               });
-              await _logAction('NHẬP_KHO', po,
-                  '${supCtrl.text.trim()} - ${itemCtrl.text.trim()} (${_vnd(total)})');
               if (ctx.mounted) Navigator.pop(ctx);
             },
             child: const Text('Lưu'),
@@ -2975,10 +2551,13 @@ Future<void> _editPrintConfigDialog() async {
     return StreamBuilder<DocumentSnapshot>(
       stream: _shopRef.snapshots(),
       builder: (context, shopSnap) {
-        final shopData = _asMap(shopSnap.data?.data()) ?? {};
+        final shopData = _asMap(shopSnap.data?.data()) ?? <String, dynamic>{};
+        _syncShopConfigs(shopData);
+
         final rawMenu = shopData['menu'];
-        final menu =
-            (rawMenu is List && rawMenu.isNotEmpty) ? rawMenu : _defaultMenu;
+        final menu = (rawMenu is List && rawMenu.isNotEmpty)
+            ? rawMenu
+            : _defaultMenu;
         final rawGroups = shopData['groups'];
         final groups = (rawGroups is List && rawGroups.isNotEmpty)
             ? rawGroups
@@ -2996,30 +2575,37 @@ Future<void> _editPrintConfigDialog() async {
               .limit(300)
               .snapshots(),
           builder: (context, ordSnap) {
+            final allOrders = >[];
             final dayOrders = >[];
             int netSales = 0;
             final revMap = <String, int>{};
             final costMap = <String, int>{};
             final qtyMap = <String, int>{};
+
             for (final d in ordSnap.data?.docs ?? const []) {
               final m = _asMap(d.data());
-              if (m == null || !_sameDay(m['createdAt'])) continue;
-              dayOrders.add({'_id': d.id, ...m});
-              netSales += (m['total'] as int?) ?? 0;
-              final items = m['items'];
-              if (items is List) {
-                for (final itRaw in items) {
-                  final it = itRaw as Map;
-                  final name = (it['name'] ?? 'Món').toString();
-                  final q = (it['qty'] as int?) ?? 1;
-                  final p = (it['price'] as int?) ?? 0;
-                  final c = (it['cost'] as int?) ?? 0;
-                  revMap[name] = (revMap[name] ?? 0) + p * q;
-                  costMap[name] = (costMap[name] ?? 0) + c * q;
-                  qtyMap[name] = (qtyMap[name] ?? 0) + q;
-                }
+              if (m == null) continue;
+              final row = <String, dynamic>{'_id': d.id, ...m};
+              allOrders.add(row);
+              if (_sameDay(m['createdAt'])) {
+                dayOrders.add(row);
               }
             }
+
+            final filteredOrders = _filterOrdersByPeriod(allOrders);
+            for (final m in filteredOrders) {
+              netSales += (m['total'] as int?) ?? 0;
+              for (final it in _parseItems(m['items'])) {
+                final name = (it['name'] ?? 'Món').toString();
+                final q = (it['qty'] as int?) ?? 1;
+                final p = (it['price'] as int?) ?? 0;
+                final c = (it['cost'] as int?) ?? 0;
+                revMap[name] = (revMap[name] ?? 0) + p * q;
+                costMap[name] = (costMap[name] ?? 0) + c * q;
+                qtyMap[name] = (qtyMap[name] ?? 0) + q;
+              }
+            }
+
             final itemStats = [
               for (final e in revMap.entries)
                 {
@@ -3049,7 +2635,7 @@ Future<void> _editPrintConfigDialog() async {
                 Widget body;
                 if (_bottomTab == 0) {
                   if (_homeMode == 0) {
-                    body = _hubView(dayOrders, dayPurchases, shopData);
+                    body = _hubView(allOrders, dayPurchases, shopData);
                   } else if (_homeMode == 1) {
                     body = _greenTablesView(counts, menu, groups, shopData);
                   } else {
@@ -3059,8 +2645,6 @@ Future<void> _editPrintConfigDialog() async {
                   body = _reportPieView(
                       netSales, totalImport, itemStats, dayPurchases);
                 } else if (_bottomTab == 2) {
-                  body = _historyView();
-                } else if (_bottomTab == 3) {
                   body = _guideImageView();
                 } else {
                   body = _settingsView(menu, groups, shopData, counts);
@@ -3074,9 +2658,9 @@ Future<void> _editPrintConfigDialog() async {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                            _bottomTab == 3
-                                ? 'LIÊN HỆ QC: 0819914199'
-                                : 'Bán Hàng • UỐNG',
+                            _bottomTab == 2
+                                ? 'LIÊN HỆ QC: $_shopPhone'
+                                : 'Bán Hàng • $_shopName',
                             style: const TextStyle(
                                 fontWeight: FontWeight.w900, fontSize: 16)),
                         Text(
@@ -3162,16 +2746,23 @@ Future<void> _editPrintConfigDialog() async {
                     ],
                   ),
                   bottomNavigationBar: BottomNavigationBar(
-  type: BottomNavigationBarType.fixed,
-  currentIndex: _tabIndex,
-  onTap: (i) => setState(() => _tabIndex = i),
-  items: const [
-    BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Trang chủ'),
-    BottomNavigationBarItem(icon: Icon(Icons.bar_chart), label: 'Báo cáo'),
-    BottomNavigationBarItem(icon: Icon(Icons.menu_book), label: 'Hướng dẫn'),
-    BottomNavigationBarItem(icon: Icon(Icons.settings), label: 'Thiết lập'),
-  ],
-),
+                    type: BottomNavigationBarType.fixed,
+                    currentIndex: _bottomTab,
+                    onTap: (i) => setState(() {
+                      _bottomTab = i;
+                      if (i == 0) _homeMode = 0;
+                    }),
+                    items: const [
+                      BottomNavigationBarItem(
+                          icon: Icon(Icons.home), label: 'Trang chủ'),
+                      BottomNavigationBarItem(
+                          icon: Icon(Icons.bar_chart), label: 'Báo cáo'),
+                      BottomNavigationBarItem(
+                          icon: Icon(Icons.menu_book), label: 'Hướng dẫn'),
+                      BottomNavigationBarItem(
+                          icon: Icon(Icons.settings), label: 'Thiết lập'),
+                    ],
+                  ),
                 );
               },
             );
@@ -3181,153 +2772,8 @@ Future<void> _editPrintConfigDialog() async {
     );
   }
 
-  Widget _buildCurrentTab() {
-  switch (_tabIndex) {
-    case 0:
-      return _homeView();      // Trang chủ (giữ nguyên tên hàm hiện có của anh)
-    case 1:
-      return _reportView();    // Báo cáo
-    case 2:
-      return _guideView();     // Hướng dẫn
-    case 3:
-      return _settingsView();  // Thiết lập
-    default:
-      return _homeView();
-  }
-}
-
-  Widget _guideImageView() {
-    final steps = [
-      {
-        'num': '1',
-        'title': 'Đăng nhập & Menu tài khoản (Góc phải trên)',
-        'icon': Icons.person_outline,
-        'color': const Color(0xFFFF9800),
-        'diagram': ['Bấm biểu tượng người xám', '→', 'Mở máy con / Đăng xuất'],
-      },
-      {
-        'num': '2',
-        'title': 'Gọi món & Xem đơn trực tiếp (+/-)',
-        'icon': Icons.local_cafe,
-        'color': const Color(0xFF008A1E),
-        'diagram': ['Tại bàn / Tại quầy', '→', 'Xem đơn', '→', 'Bấm + / - sửa món'],
-      },
-      {
-        'num': '3',
-        'title': 'Thẻ chờ & Lưu đơn tại quầy',
-        'icon': Icons.receipt_long,
-        'color': const Color(0xFF1E88E5),
-        'diagram': ['Lưu tạm đơn quầy', '→', 'Mở lại đơn chờ', '→', 'Thanh toán'],
-      },
-      {
-        'num': '4',
-        'title': 'Xuất Báo cáo Excel & Kiểm tra Lịch sử',
-        'icon': Icons.table_view,
-        'color': const Color(0xFF8E24AA),
-        'diagram': ['Xuất Excel', '→', 'Gửi / Lưu file', '→', 'Xem Lịch sử'],
-      },
-    ];
-
-    return ListView(
-      padding: const EdgeInsets.all(12),
-      children: [
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xFFFFF3E0),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFFF9800)),
-          ),
-          child: const Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.phone_in_talk, color: Color(0xFFE65100)),
-              SizedBox(width: 8),
-              Text('LIÊN HỆ QC: 0819914199',
-                  style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w900,
-                      color: Color(0xFFE65100))),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        for (final st in steps) ...[
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  color: st['color'] as Color,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 14,
-                        backgroundColor: Colors.white,
-                        child: Text('${st['num']}',
-                            style: TextStyle(
-                                color: st['color'] as Color,
-                                fontWeight: FontWeight.w900)),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text('${st['title']}',
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800)),
-                      ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(18),
-                  child: Column(
-                    children: [
-                      Icon(st['icon'] as IconData,
-                          size: 64, color: st['color'] as Color),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final part in (st['diagram'] as List<String>))
-                            part == '→'
-                                ? const Icon(Icons.arrow_forward,
-                                    size: 18, color: Colors.black45)
-                                : Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 10, vertical: 6),
-                                    decoration: BoxDecoration(
-                                      color: Colors.grey.shade100,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                          color: Colors.grey.shade300),
-                                    ),
-                                    child: Text(part,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w700)),
-                                  ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
-      ],
-    );
-  }
-
-  Widget _hubView(List orders, List purchases, Map shopData) {
+  Widget _hubView(List> orders,
+      List> purchases, Map<String, dynamic> shopData) {
     return Padding(
       padding: const EdgeInsets.all(14),
       child: GridView.count(
@@ -3345,14 +2791,18 @@ Future<void> _editPrintConfigDialog() async {
               () => _exportAccountingExcel(orders, purchases, shopData)),
           _hubBtn(Icons.inventory_2, 'Nhập kho', const Color(0xFF8E24AA),
               _openPurchaseDialog),
-          _hubBtn(Icons.history, 'Lịch sử', const Color(0xFF757575),
-              () => setState(() => _bottomTab = 2)),
+          _hubBtn(
+              Icons.confirmation_number,
+              'Thẻ chờ (${_counterHeldOrders.length})',
+              const Color(0xFF757575),
+              _openCounterHeldOrdersSheet),
         ],
       ),
     );
   }
 
-  Widget _hubBtn(IconData icon, String label, Color color, VoidCallback onTap) {
+  Widget _hubBtn(
+      IconData icon, String label, Color color, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(18),
@@ -3376,8 +2826,8 @@ Future<void> _editPrintConfigDialog() async {
     );
   }
 
-  Widget _greenTablesView(
-      Map<String, int> counts, List menu, List groups, Map shopData) {
+  Widget _greenTablesView(Map<String, int> counts, List<dynamic> menu,
+      List<dynamic> groups, Map<String, dynamic> shopData) {
     return StreamBuilder<QuerySnapshot>(
       stream: _tablesCol.snapshots(),
       builder: (context, snap) {
@@ -3394,10 +2844,6 @@ Future<void> _editPrintConfigDialog() async {
         for (int i = 1; i <= (counts['vong'] ?? 15); i++) {
           if (_parseItems(tMap['vong_$i']?['items']).isNotEmpty) busyVong++;
         }
-        final totalSlots = (counts['via_he'] ?? 10) +
-            (counts['trong_nha'] ?? 3) +
-            (counts['vong'] ?? 15);
-        final emptySlots = totalSlots - (busyViaHe + busyNha + busyVong);
         final n = counts[_zoneId] ?? 10;
 
         return Column(
@@ -3410,7 +2856,8 @@ Future<void> _editPrintConfigDialog() async {
                 child: Row(
                   children: [
                     ActionChip(
-                      avatar: const Icon(Icons.confirmation_number_outlined, size: 16),
+                      avatar: const Icon(Icons.confirmation_number_outlined,
+                          size: 16),
                       label: Text(
                         'Thẻ chờ (${_counterHeldOrders.length})',
                         style: const TextStyle(fontWeight: FontWeight.w700),
@@ -3568,7 +3015,8 @@ Future<void> _editPrintConfigDialog() async {
     );
   }
 
-  Widget _counterView(List menu, List groups, Map shopData) {
+  Widget _counterView(List<dynamic> menu, List<dynamic> groups,
+      Map<String, dynamic> shopData) {
     final sum = _counterCart.fold<int>(
         0,
         (s, e) =>
@@ -3638,25 +3086,11 @@ Future<void> _editPrintConfigDialog() async {
                   ),
                   itemCount: filtered.length,
                   itemBuilder: (_, i) {
-                    final m = filtered[i] as Map;
+                    final m = Map<String, dynamic>.from(filtered[i] as Map);
                     final img = (m['imageUrl'] ?? '').toString();
                     return InkWell(
-                      onTap: () {
-                        setState(() => _counterCart.add({
-                              'id': m['id'],
-                              'name': m['name'],
-                              'price': m['price'],
-                              'cost': m['cost'] ?? m['importPrice'] ?? 0,
-                              'qty': 1,
-                            }));
-                        _logAction('THÊM_MÓN', 'Quầy', 'Chọn ${m['name']}');
-                      },
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.grey.shade200),
-                        ),
+                      onTap: () => _addCounterItem(m),
+                      child: Card(
                         clipBehavior: Clip.antiAlias,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3693,72 +3127,61 @@ Future<void> _editPrintConfigDialog() async {
             ],
           ),
         ),
-        Container(
-          color: Colors.white,
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Quầy: ${_counterCart.length} món • ${_vnd(sum)}',
-                  style: const TextStyle(
-                      fontWeight: FontWeight.w900, color: Color(0xFF1E88E5))),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFF9800),
-                    foregroundColor: Colors.white),
-                onPressed: _counterCart.isEmpty
-                    ? null
-                    : () async {
-                        _billSeq += 1;
-                        final code = 'BH${_billSeq.toString().padLeft(5, '0')}';
-                        final items =
-                            List>.from(_counterCart);
-                        int totalCost = 0;
-                        for (final it in items) {
-                          totalCost += ((it['cost'] as int?) ?? 0) *
-                              ((it['qty'] as int?) ?? 1);
-                        }
-                        await _ordersCol.add({
-                          'billCode': code,
-                          'tableName': 'Quầy / Mang đi',
-                          'items': items,
-                          'total': sum,
-                          'cashGiven': sum,
-                          'totalCost': totalCost,
-                          'profit': sum - totalCost,
-                          'paymentMethod': _paymentMethod,
-                          'paidBy': widget.actorName,
-                          'createdAt': FieldValue.serverTimestamp(),
-                        });
-                        await _logAction(
-                            'THANH_TOÁN', 'Quầy', '$code - ${_vnd(sum)}');
-                        setState(() => _counterCart.clear());
-                        if (!mounted) return;
-                        _openReceiptSheet(
-                          billCode: code,
-                          tableName: 'Quầy',
-                          items: items,
-                          total: sum,
-                          method: _paymentMethod,
-                          shopData: shopData,
-                          cashier: widget.actorName,
-                          cashGiven: sum,
-                        );
-                      },
-                child: const Text('Thanh toán'),
-              ),
-            ],
+        SafeArea(
+          top: false,
+          child: Container(
+            color: Colors.white,
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Quầy: ${_counterCart.length} món • ${_vnd(sum)}',
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            color: Color(0xFF1E88E5))),
+                    Text('TT: $_paymentMethod',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _openCounterOrderSummaryScreen(shopData),
+                        icon: const Icon(Icons.receipt_long, size: 18),
+                        label: const Text('Xem đơn'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFFF9800),
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: _saveCounterHeldOrder,
+                        icon: const Icon(Icons.save_alt, size: 18),
+                        label: const Text('Lưu'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _reportPieView(
-      int netSales, int totalImport, List itemStats, List purchases) {
+  Widget _reportPieView(int netSales, int totalImport,
+      List> itemStats, List> purchases) {
     final values = [
       for (int i = 0; i < math.min(6, itemStats.length); i++)
-        (((itemStats[i] as Map)['revenue'] as int?) ?? 0).toDouble()
+        ((itemStats[i]['revenue'] as int?) ?? 0).toDouble()
     ];
     final colors = [
       const Color(0xFFFF9800),
@@ -3770,13 +3193,35 @@ Future<void> _editPrintConfigDialog() async {
     ];
     int sumCost = 0;
     for (final raw in itemStats) {
-      sumCost += ((raw as Map)['cost'] as int?) ?? 0;
+      sumCost += (raw['cost'] as int?) ?? 0;
     }
     final profit = netSales - sumCost;
 
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final item in const [
+                ['day', 'Ngày'],
+                ['week', 'Tuần'],
+                ['month', 'Tháng'],
+                ['year', 'Năm'],
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(item[1]),
+                    selected: _reportFilter == item[0],
+                    onSelected: (_) => setState(() => _reportFilter = item[0]),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -3815,40 +3260,20 @@ Future<void> _editPrintConfigDialog() async {
                 const Text('CHI TIẾT TỪNG MÓN (LỢI NHUẬN = DT - GIÁ VỐN)',
                     style: TextStyle(fontWeight: FontWeight.w900)),
                 const Divider(),
-                for (final raw in itemStats) ...[
-                  Builder(builder: (_) {
-                    final m = raw as Map;
-                    final rev = (m['revenue'] as int?) ?? 0;
-                    final cost = (m['cost'] as int?) ?? 0;
-                    return ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text('${m['name']} (SL ${m['qty']})',
-                          style: const TextStyle(fontWeight: FontWeight.w800)),
-                      subtitle: Text('DT: ${_vnd(rev)} • Vốn: ${_vnd(cost)}'),
-                      trailing: Text('LN: ${_vnd(rev - cost)}',
-                          style: const TextStyle(
-                              color: Color(0xFF008A1E),
-                              fontWeight: FontWeight.w900)),
-                    );
-                  }),
-                ],
-                const Divider(),
-                const Text('NHẬP HÀNG TRONG NGÀY',
-                    style: TextStyle(fontWeight: FontWeight.w900)),
-                for (final raw in purchases) ...[
-                  Builder(builder: (_) {
-                    final p = raw as Map;
-                    return ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text('${p['poCode']} • ${p['supplier']}'),
-                      subtitle: Text('${p['itemName']}'),
-                      trailing: Text(_vnd((p['total'] as int?) ?? 0),
-                          style: const TextStyle(fontWeight: FontWeight.w900)),
-                    );
-                  }),
-                ],
+                for (final m in itemStats)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${m['name']} (SL ${m['qty']})',
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                    subtitle: Text(
+                        'DT: ${_vnd((m['revenue'] as int?) ?? 0)} • Vốn: ${_vnd((m['cost'] as int?) ?? 0)}'),
+                    trailing: Text(
+                        'LN: ${_vnd(((m['revenue'] as int?) ?? 0) - ((m['cost'] as int?) ?? 0))}',
+                        style: const TextStyle(
+                            color: Color(0xFF008A1E),
+                            fontWeight: FontWeight.w900)),
+                  ),
               ],
             ),
           ),
@@ -3857,8 +3282,39 @@ Future<void> _editPrintConfigDialog() async {
     );
   }
 
-  Widget _settingsView(
-      List menu, List groups, Map shopData, Map<String, int> counts) {
+  Widget _guideImageView() {
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.person, color: Color(0xFFFF9800)),
+            title: const Text('1. Tài khoản góc phải trên'),
+            subtitle: const Text('Mở máy con hoặc Đăng xuất.'),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.receipt_long, color: Color(0xFF008A1E)),
+            title: const Text('2. Xem đơn & Thanh toán'),
+            subtitle: const Text(
+                'Tăng giảm +/- từng món; mặc định Tiền mặt, chọn Chuyển khoản mở VietQR.'),
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.print, color: Color(0xFF1E88E5)),
+            title: const Text('3. In hóa đơn thủ công'),
+            subtitle: const Text(
+                'Cài Tên quán, Địa chỉ, ID máy in, K58/K80 trong Thiết lập; chỉ in khi bấm biểu tượng máy in.'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _settingsView(List<dynamic> menu, List<dynamic> groups,
+      Map<String, dynamic> shopData, Map<String, int> counts) {
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
@@ -3896,11 +3352,6 @@ Future<void> _editPrintConfigDialog() async {
                                   color: Colors.red),
                               onPressed: () async {
                                 await d.reference.delete();
-                                await _logAction(
-                                  'XÓA_MÁY_CON',
-                                  '${m['name']}',
-                                  'Đã xóa máy con ${m['name']}',
-                                );
                               },
                             ),
                           ],
@@ -3911,6 +3362,29 @@ Future<void> _editPrintConfigDialog() async {
               ],
             );
           },
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.qr_code_2, color: Color(0xFF008A1E)),
+            title: const Text('Cấu hình VietQR',
+                style: TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text(_bankAccount.isEmpty
+                ? 'Chưa nhập STK / Chủ tài khoản'
+                : '$_bankName • $_bankAccount • $_bankOwner'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _editBankConfigDialog,
+          ),
+        ),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.print, color: Color(0xFF1E88E5)),
+            title: const Text('Thiết lập in hóa đơn',
+                style: TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text(
+                '$_shopName • K$_printerPaperMm • ${_printerId.isEmpty ? 'Chưa có ID máy in' : _printerId}'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _editPrintConfigDialog,
+          ),
         ),
         Card(
           child: ListTile(
@@ -3956,25 +3430,9 @@ Future<void> _editPrintConfigDialog() async {
             ),
           ),
         ),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.logout, color: Colors.red),
-            title: const Text('Đăng xuất / Đổi máy'),
-            onTap: () async {
-              final p = await SharedPreferences.getInstance();
-              await p.remove('actor_pin');
-              await p.remove('shop_code');
-              if (!mounted) return;
-              Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (_) => const GateScreen()),
-              );
-            },
-          ),
-        ),
-        for (final raw in menu) ...[
+        for (final raw in menu)
           Builder(builder: (_) {
-            final m = raw as Map;
+            final m = Map<String, dynamic>.from(raw as Map);
             final img = (m['imageUrl'] ?? '').toString();
             return Card(
               child: ListTile(
@@ -3988,7 +3446,7 @@ Future<void> _editPrintConfigDialog() async {
                 ),
                 title: Text('${m['name']} (${m['group']})'),
                 subtitle: Text(
-                    'Bán: ${_vnd((m['price'] as int?) ?? 0)} • Vốn: ${_vnd((m['cost'] as int?) ?? 0)} • Nhập: ${_vnd((m['importPrice'] as int?) ?? 0)}'),
+                    'Bán: ${_vnd((m['price'] as int?) ?? 0)} • Vốn: ${_vnd((m['cost'] as int?) ?? 0)}'),
                 trailing: IconButton(
                   icon: const Icon(Icons.edit),
                   onPressed: () => _openProductSheet(menu, groups, m),
@@ -3996,51 +3454,11 @@ Future<void> _editPrintConfigDialog() async {
               ),
             );
           }),
-        ],
       ],
     );
   }
 }
-// Hàm gom nhóm Tháng / Quý / Năm để ghi lên đầu sheet Excel
-Map<String, Map<String, num>> _buildSummaryByPeriod(
-  List> orders,
-  String mode, // 'month' | 'quarter' | 'year'
-) {
-  final map = <String, Map<String, num>>{};
-  for (final o in orders) {
-    final raw = o['createdAt'];
-    final dt = raw is DateTime
-        ? raw
-        : (raw is Timestamp ? raw.toDate() : DateTime.tryParse('$raw') ?? DateTime.now());
-    final key = mode == 'year'
-        ? 'Năm ${dt.year}'
-        : mode == 'quarter'
-            ? 'Q${((dt.month - 1) ~/ 3) + 1}/${dt.year}'
-            : 'T${dt.month.toString().padLeft(2, '0')}/${dt.year}';
-    final rev = (o['total'] as num?) ?? 0;
-    final cost = (o['cost'] as num?) ?? 0;
-    final entry = map.putIfAbsent(key, () => {'count': 0, 'rev': 0, 'cost': 0, 'profit': 0});
-    entry['count'] = entry['count']! + 1;
-    entry['rev'] = entry['rev']! + rev;
-    entry['cost'] = entry['cost']! + cost;
-    entry['profit'] = entry['profit']! + (rev - cost);
-  }
-  return map;
-}
 
-// Chèn ngay trước vòng lặp ghi từng đơn chi tiết vào sheet:
-void _appendSummaryRows(Sheet sheet, List> orders) {
-  sheet.appendRow(['BẢNG TÓM TẮT THÁNG / QUÝ / NĂM']);
-  sheet.appendRow(['Kỳ', 'Số đơn', 'Doanh thu', 'Giá vốn', 'Lợi nhuận']);
-  for (final mode in const ['month', 'quarter', 'year']) {
-    final summary = _buildSummaryByPeriod(orders, mode);
-    summary.forEach((k, v) {
-      sheet.appendRow([k, v['count'], v['rev'], v['cost'], v['profit']]);
-    });
-  }
-  sheet.appendRow([]); // Dòng trống ngăn cách
-  sheet.appendRow(['CHI TIẾT HÓA ĐƠN']);
-}
 class _DonutPainter extends CustomPainter {
   final List<double> values;
   final List<Color> colors;
