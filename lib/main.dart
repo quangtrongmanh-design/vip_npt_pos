@@ -361,6 +361,10 @@ class _VipPosShellState extends State<VipPosShell> {
   int _poSeq = 3;
 
   final _counterCart = >[];
+  // Danh sách đơn chờ/đã lưu tại quầy: mỗi phần tử có {'id', 'label', 'note', 'items'}
+  final _counterHeldOrders = >[];
+  String? _activeCounterHeldId;
+  int _counterHeldSeq = 1;
   BannerAd? _bannerAd;
   bool _bannerLoaded = false;
 
@@ -1026,6 +1030,89 @@ class _VipPosShellState extends State<VipPosShell> {
     await _logAction('GIẢM_MÓN', '${_unitTitle(zoneId)} $idx', 'Giảm/xóa 1 món');
   }
 
+  void _addCounterItem(Map item) {
+    setState(() {
+      final id = (item['id'] ?? '').toString();
+      final idx = _counterCart.indexWhere((e) => (e['id'] ?? '').toString() == id);
+      if (idx >= 0) {
+        final cur = Map<String, dynamic>.from(_counterCart[idx]);
+        cur['qty'] = ((cur['qty'] as int?) ?? 1) + 1;
+        _counterCart[idx] = cur;
+      } else {
+        _counterCart.add({
+          'id': item['id'],
+          'name': item['name'],
+          'group': item['group'] ?? 'COFFEE',
+          'price': item['price'],
+          'cost': item['cost'] ?? item['importPrice'] ?? 0,
+          'qty': 1,
+        });
+      }
+    });
+    _logAction('THÊM_MÓN', 'Quầy', 'Chọn ${item['name']}');
+  }
+
+  void _changeCounterItemQty(String id, int delta) {
+    setState(() {
+      final idx = _counterCart.indexWhere((e) => (e['id'] ?? '').toString() == id);
+      if (idx < 0) return;
+      final cur = Map<String, dynamic>.from(_counterCart[idx]);
+      final nextQty = ((cur['qty'] as int?) ?? 1) + delta;
+      if (nextQty <= 0) {
+        _counterCart.removeAt(idx);
+      } else {
+        cur['qty'] = nextQty;
+        _counterCart[idx] = cur;
+      }
+    });
+  }
+
+  void _removeCounterItem(String id) {
+    setState(() {
+      _counterCart.removeWhere((e) => (e['id'] ?? '').toString() == id);
+    });
+  }
+
+  Widget _qtyStepper({
+    required int qty,
+    required VoidCallback onMinus,
+    required VoidCallback onPlus,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFF6F6F8),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InkWell(
+            onTap: onMinus,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Icon(Icons.remove, size: 18, color: Color(0xFFE53935)),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Text(
+              '$qty',
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            ),
+          ),
+          InkWell(
+            onTap: onPlus,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Icon(Icons.add, size: 18, color: Color(0xFF008A1E)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+  
   void _checkoutTable({
     required String zoneId,
     required int idx,
@@ -2646,12 +2733,65 @@ class _VipPosShellState extends State<VipPosShell> {
                       ],
                     ),
                     actions: [
-                      IconButton(
-                        icon: const Icon(Icons.home),
-                        onPressed: () => setState(() {
-                          _bottomTab = 0;
-                          _homeMode = 0;
-                        }),
+                      PopupMenuButton<String>(
+                        tooltip: 'Tài khoản',
+                        icon: const CircleAvatar(
+                          radius: 15,
+                          backgroundColor: Colors.white24,
+                          child: Icon(
+                            Icons.person,
+                            color: Color(0xFFEEEEEE),
+                            size: 20,
+                          ),
+                        ),
+                        onSelected: (value) async {
+                          if (value == 'sub_device') {
+                            if (!widget.isOwner) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Chỉ MÁY CHỦ mới có quyền mở máy con.',
+                                  ),
+                                ),
+                              );
+                              return;
+                            }
+                            _openSubDeviceDialog();
+                          } else if (value == 'logout') {
+                            final p = await SharedPreferences.getInstance();
+                            await p.remove('actor_pin');
+                            await p.remove('shop_code');
+                            if (!mounted) return;
+                            Navigator.pushReplacement(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const GateScreen(),
+                              ),
+                            );
+                          }
+                        },
+                        itemBuilder: (ctx) => const [
+                          PopupMenuItem(
+                            value: 'sub_device',
+                            child: Row(
+                              children: [
+                                Icon(Icons.devices, color: Color(0xFF1E88E5)),
+                                SizedBox(width: 10),
+                                Text('Mở máy con'),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: 'logout',
+                            child: Row(
+                              children: [
+                                Icon(Icons.logout, color: Colors.red),
+                                SizedBox(width: 10),
+                                Text('Đăng xuất'),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -2754,31 +2894,31 @@ class _VipPosShellState extends State<VipPosShell> {
     final steps = [
       {
         'num': '1',
-        'title': 'Đăng nhập Máy chủ / Máy con',
-        'icon': Icons.login,
+        'title': 'Đăng nhập & Menu tài khoản (Góc phải trên)',
+        'icon': Icons.person_outline,
         'color': const Color(0xFFFF9800),
-        'diagram': ['Nhập Tên', '→', 'Nhập PIN 4 số', '→', 'Vào Bán Hàng'],
+        'diagram': ['Bấm biểu tượng người xám', '→', 'Mở máy con / Đăng xuất'],
       },
       {
         'num': '2',
-        'title': 'Mở thêm 5 Máy con (Trong Thiết lập)',
-        'icon': Icons.devices,
-        'color': const Color(0xFF1E88E5),
-        'diagram': ['Thiết lập', '→', 'Mở máy con', '→', 'Đặt Tên + PIN'],
+        'title': 'Gọi món & Xem đơn trực tiếp (+/-)',
+        'icon': Icons.local_cafe,
+        'color': const Color(0xFF008A1E),
+        'diagram': ['Tại bàn / Tại quầy', '→', 'Xem đơn', '→', 'Bấm + / - sửa món'],
       },
       {
         'num': '3',
-        'title': 'Gọi món Tại bàn / Tại quầy',
-        'icon': Icons.local_cafe,
-        'color': const Color(0xFF008A1E),
-        'diagram': ['Chọn Nhóm', '→', 'Chạm Món', '→', 'Thanh toán'],
+        'title': 'Thẻ chờ & Lưu đơn tại quầy',
+        'icon': Icons.receipt_long,
+        'color': const Color(0xFF1E88E5),
+        'diagram': ['Lưu tạm đơn quầy', '→', 'Mở lại đơn chờ', '→', 'Thanh toán'],
       },
       {
         'num': '4',
-        'title': 'Xuất Báo cáo Excel & Xem Lịch sử',
+        'title': 'Xuất Báo cáo Excel & Kiểm tra Lịch sử',
         'icon': Icons.table_view,
         'color': const Color(0xFF8E24AA),
-        'diagram': ['Xuất Excel', '→', 'Gửi / Lưu file', '→', 'Kiểm tra Lịch sử'],
+        'diagram': ['Xuất Excel', '→', 'Gửi / Lưu file', '→', 'Xem Lịch sử'],
       },
     ];
 
