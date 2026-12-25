@@ -34,6 +34,7 @@ jobs:
 
           text = re.sub(r"List>\s*\.from\(", f"List<{m}>.from(", text)
           text = re.sub(r"final\s+_counterCart\s*=\s*>\[\];", f"final _counterCart = <{m}>[];", text)
+          text = re.sub(r"final\s+_counterHeldOrders\s*=\s*>\[\];", f"final _counterHeldOrders = <{m}>[];", text)
           text = re.sub(r"List>\s+_parseItems\(", f"List<{m}> _parseItems(", text)
           text = re.sub(r"required\s+List>\s+items,", f"required List<{m}> items,", text)
           text = re.sub(r"final\s+parsed\s*=\s*>\[\];", f"final parsed = <{m}>[];", text)
