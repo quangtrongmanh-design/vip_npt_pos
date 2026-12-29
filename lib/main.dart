@@ -360,8 +360,8 @@ class _VipPosShellState extends State<VipPosShell> {
   int _poSeq = 3;
 
   final List> _counterCart = >[];
-  final List> _counterHeldOrders =
-      >[];
+final List> _counterHeldOrders =
+    >[];
   String? _activeCounterHeldId;
   int _counterHeldSeq = 1;
 
@@ -650,7 +650,7 @@ class _VipPosShellState extends State<VipPosShell> {
   }
 
   List> _filterOrdersByPeriod(
-      List> orders) {
+    List> orders) {
     final now = DateTime.now();
     return orders.where((o) {
       final raw = o['createdAt'];
@@ -674,9 +674,9 @@ class _VipPosShellState extends State<VipPosShell> {
   }
 
   Map<String, Map<String, num>> _buildSummaryByPeriod(
-    List> orders,
-    String mode, // 'month' | 'quarter' | 'year'
-  ) {
+  List> orders,
+  String mode,
+) {
     final map = <String, Map<String, num>>{};
     for (final o in orders) {
       final raw = o['createdAt'];
@@ -1019,12 +1019,11 @@ class _VipPosShellState extends State<VipPosShell> {
     } catch (_) {}
   }
 
-  Future<void> _printReceiptManual({
-    required String orderCode,
-    required String paymentLabel,
-    required List> items,
-    required int totalAmount,
-  }) async {
+  Future<void> _exportAccountingExcel(
+  List> orders,
+  List> purchases,
+  Map<String, dynamic> shopData,
+) async {
     final id = _printerId.trim();
     if (id.isEmpty) {
       if (!mounted) return;
@@ -2772,8 +2771,11 @@ class _VipPosShellState extends State<VipPosShell> {
     );
   }
 
-  Widget _hubView(List> orders,
-      List> purchases, Map<String, dynamic> shopData) {
+  Widget _hubView(
+  List> orders,
+  List> purchases,
+  Map<String, dynamic> shopData,
+)
     return Padding(
       padding: const EdgeInsets.all(14),
       child: GridView.count(
@@ -3177,8 +3179,12 @@ class _VipPosShellState extends State<VipPosShell> {
     );
   }
 
-  Widget _reportPieView(int netSales, int totalImport,
-      List> itemStats, List> purchases) {
+  Widget _reportPieView(
+  int netSales,
+  int totalImport,
+  List> itemStats,
+  List> purchases,
+) {
     final values = [
       for (int i = 0; i < math.min(6, itemStats.length); i++)
         ((itemStats[i]['revenue'] as int?) ?? 0).toDouble()
