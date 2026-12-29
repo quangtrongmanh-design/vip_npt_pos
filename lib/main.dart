@@ -1968,6 +1968,7 @@ class _VipPosShellState extends State<VipPosShell> {
           appBar: AppBar(
             backgroundColor: const Color(0xFFFF9800),
             foregroundColor: Colors.white,
+            leading: _buildHeaderBackButton(ctx, isSubRoute: true),
             title: const Text('Hóa đơn',
                 style: TextStyle(fontWeight: FontWeight.w800)),
           ),
@@ -2348,6 +2349,7 @@ class _VipPosShellState extends State<VipPosShell> {
               appBar: AppBar(
                 backgroundColor: const Color(0xFFFF9800),
                 foregroundColor: Colors.white,
+                leading: _buildHeaderBackButton(context, isSubRoute: true),
                 title: Text('$billCode  $tableLabel'),
               ),
               body: Column(
