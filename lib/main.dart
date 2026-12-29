@@ -2778,10 +2778,10 @@ class _VipPosShellState extends State<VipPosShell> {
   List> orders,
   List> purchases,
   Map<String, dynamic> shopData,
-)
-    return Padding(
-      padding: const EdgeInsets.all(14),
-      child: GridView.count(
+) {
+  return Padding(
+    padding: const EdgeInsets.all(14),
+    child: GridView.count(
         crossAxisCount: 2,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
