@@ -359,9 +359,9 @@ class _VipPosShellState extends State<VipPosShell> {
   int _billSeq = 21;
   int _poSeq = 3;
 
-  final List> _counterCart = >[];
-  final List> _counterHeldOrders =
-      >[];
+  final List<Map<String, dynamic>> _counterCart = <Map<String, dynamic<<[];
+  final List<Map<String, dynamic>> _counterHeldOrders =
+      <Map<String, dynamic<<[];
   String? _activeCounterHeldId;
   int _counterHeldSeq = 1;
 
@@ -395,7 +395,7 @@ class _VipPosShellState extends State<VipPosShell> {
     'SẠC XE ĐIỆN',
   ];
 
- final List> _defaultMenu = [
+ final List<Map<String, dynamic>> _defaultMenu = [
     {
       'id': 'm1',
       'name': 'Bạc Xỉu',
@@ -597,8 +597,8 @@ class _VipPosShellState extends State<VipPosShell> {
     return null;
   }
 
-  List> _parseItems(Object? raw) {
-    if (raw is! List) return const >[];
+  List<Map<String, dynamic>> _parseItems(Object? raw) {
+    if (raw is! List) return const <Map<String, dynamic<<[];
     return raw
         .where((e) => e is Map)
         .map((e) => Map<String, dynamic>.from(e as Map))
@@ -649,8 +649,8 @@ class _VipPosShellState extends State<VipPosShell> {
     return dt.year == _day.year && dt.month == _day.month && dt.day == _day.day;
   }
 
-  List> _filterOrdersByPeriod(
-    List> orders) {
+  List<Map<String, dynamic>> _filterOrdersByPeriod(
+    List<Map<String, dynamic>> orders) {
     final now = DateTime.now();
     return orders.where((o) {
       final raw = o['createdAt'];
@@ -674,7 +674,7 @@ class _VipPosShellState extends State<VipPosShell> {
   }
 
   Map<String, Map<String, num>> _buildSummaryByPeriod(
-  List> orders,
+  List<Map<String, dynamic>> orders,
   String mode,
 ) {
     final map = <String, Map<String, num>>{};
@@ -1020,8 +1020,8 @@ class _VipPosShellState extends State<VipPosShell> {
   }
 
   Future<void> _printReceiptManual(
-  List> orders,
-  List> purchases,
+  List<Map<String, dynamic>> orders,
+  List<Map<String, dynamic>> purchases,
   Map<String, dynamic> shopData,
 ) async {
     final id = _printerId.trim();
@@ -1104,7 +1104,7 @@ class _VipPosShellState extends State<VipPosShell> {
         return;
       }
 
-      final nextMenu = List>.from(
+      final nextMenu = List<Map<String, dynamic>>.from(
         currentMenu.map((e) => Map<String, dynamic>.from(e as Map)),
       );
       final nextGroups = List<String>.from(
@@ -1200,8 +1200,8 @@ class _VipPosShellState extends State<VipPosShell> {
   }
 
   Future<void> _exportAccountingExcel(
-    List> orders,
-    List> purchases,
+    List<Map<String, dynamic>> orders,
+    List<Map<String, dynamic>> purchases,
     Map<String, dynamic> shopData,
   ) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -1361,7 +1361,7 @@ class _VipPosShellState extends State<VipPosShell> {
     await FirebaseFirestore.instance.runTransaction((tx) async {
       final snap = await tx.get(ref);
       final data = _asMap(snap.data()) ?? {};
-      final items = List>.from(_parseItems(data['items']));
+      final items = List<Map<String, dynamic>>.from(_parseItems(data['items']));
       final i = items.indexWhere((e) => e['id'] == item['id']);
       if (i >= 0) {
         final cur = Map<String, dynamic>.from(items[i]);
@@ -1399,7 +1399,7 @@ class _VipPosShellState extends State<VipPosShell> {
     final ref = _tablesCol.doc('${zoneId}_$idx');
     await FirebaseFirestore.instance.runTransaction((tx) async {
       final snap = await tx.get(ref);
-      final items = List>.from(
+      final items = List<Map<String, dynamic>>.from(
           _parseItems(_asMap(snap.data())?['items']));
       final i = items.indexWhere((e) => e['id'] == id);
       if (i < 0) return;
@@ -1735,7 +1735,7 @@ class _VipPosShellState extends State<VipPosShell> {
   void _checkoutTable({
     required String zoneId,
     required int idx,
-    required List> items,
+    required List<Map<String, dynamic>> items,
     required Map<String, dynamic> shopData,
   }) async {
     if (items.isEmpty) return;
@@ -1785,7 +1785,7 @@ class _VipPosShellState extends State<VipPosShell> {
     required String tableName,
     required String createdAtText,
     required String cashier,
-    required List> items,
+    required List<Map<String, dynamic>> items,
     required int total,
     required int cashGiven,
     required String method,
@@ -1822,7 +1822,7 @@ class _VipPosShellState extends State<VipPosShell> {
   void _openReceiptSheet({
     required String billCode,
     required String tableName,
-    required List> items,
+    required List<Map<String, dynamic>> items,
     required int total,
     required String method,
     required Map<String, dynamic> shopData,
@@ -1845,7 +1845,7 @@ class _VipPosShellState extends State<VipPosShell> {
     final shopPhone = (shopData['shopPhone'] ?? _shopPhone).toString();
 
     int totalQty = 0;
-    final parsed = >[];
+    final parsed = <Map<String, dynamic<<[];
     for (final raw in items) {
       final q = (raw['qty'] as int?) ?? 1;
       final p = (raw['price'] as int?) ?? 0;
@@ -2472,7 +2472,7 @@ class _VipPosShellState extends State<VipPosShell> {
                         'note': noteCtrl.text.trim(),
                         'imageUrl': imgVal.trim(),
                       };
-                      final next = List>.from(menu
+                      final next = List<Map<String, dynamic>>.from(menu
                           .map((e) => Map<String, dynamic>.from(e as Map)));
                       if (existing == null) {
                         next.add(rec);
@@ -2577,8 +2577,8 @@ class _VipPosShellState extends State<VipPosShell> {
               .limit(300)
               .snapshots(),
           builder: (context, ordSnap) {
-            final allOrders = >[];
-            final dayOrders = >[];
+            final allOrders = <Map<String, dynamic<<[];
+            final dayOrders = <Map<String, dynamic<<[];
             int netSales = 0;
             final revMap = <String, int>{};
             final costMap = <String, int>{};
@@ -2625,7 +2625,7 @@ class _VipPosShellState extends State<VipPosShell> {
                   .limit(200)
                   .snapshots(),
               builder: (context, purSnap) {
-                final dayPurchases = >[];
+                final dayPurchases = <Map<String, dynamic<<[];
                 int totalImport = 0;
                 for (final d in purSnap.data?.docs ?? const []) {
                   final m = _asMap(d.data());
@@ -2775,8 +2775,8 @@ class _VipPosShellState extends State<VipPosShell> {
   }
 
   Widget _hubView(
-  List> orders,
-  List> purchases,
+  List<Map<String, dynamic>> orders,
+  List<Map<String, dynamic>> purchases,
   Map<String, dynamic> shopData,
 ) {
   return Padding(
@@ -3185,8 +3185,8 @@ class _VipPosShellState extends State<VipPosShell> {
   Widget _reportPieView(
   int netSales,
   int totalImport,
-  List> itemStats,
-  List> purchases,
+  List<Map<String, dynamic>> itemStats,
+  List<Map<String, dynamic>> purchases,
 ) {
     final values = [
       for (int i = 0; i < math.min(6, itemStats.length); i++)
