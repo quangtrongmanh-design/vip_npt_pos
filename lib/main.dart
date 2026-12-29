@@ -1019,11 +1019,12 @@ class _VipPosShellState extends State<VipPosShell> {
     } catch (_) {}
   }
 
-  Future<void> _printReceiptManual(
-  List<Map<String, dynamic>> orders,
-  List<Map<String, dynamic>> purchases,
-  Map<String, dynamic> shopData,
-) async {
+  Future<void> _printReceiptManual({
+    String orderCode = 'HD-COUNTER',
+    String paymentLabel = 'Tiền mặt',
+    List> items = const [],
+    int totalAmount = 0,
+  }) async {
     final id = _printerId.trim();
     if (id.isEmpty) {
       if (!mounted) return;
@@ -1032,8 +1033,7 @@ class _VipPosShellState extends State<VipPosShell> {
             content: Text('Chưa nhập ID máy in trong Thiết lập > In hóa đơn.')),
       );
       return;
-    }
-
+    }    
     final lines = <String>[
       _shopName,
       if (_shopAddress.isNotEmpty) _shopAddress,
