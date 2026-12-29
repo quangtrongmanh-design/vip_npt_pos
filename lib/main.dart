@@ -360,8 +360,8 @@ class _VipPosShellState extends State<VipPosShell> {
   int _poSeq = 3;
 
   final List> _counterCart = >[];
-final List> _counterHeldOrders =
-    >[];
+  final List> _counterHeldOrders =
+      >[];
   String? _activeCounterHeldId;
   int _counterHeldSeq = 1;
 
@@ -395,7 +395,7 @@ final List> _counterHeldOrders =
     'SẠC XE ĐIỆN',
   ];
 
-  final List> _defaultMenu = [
+ final List> _defaultMenu = [
     {
       'id': 'm1',
       'name': 'Bạc Xỉu',
