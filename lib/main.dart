@@ -359,9 +359,9 @@ class _VipPosShellState extends State<VipPosShell> {
   int _billSeq = 21;
   int _poSeq = 3;
 
-  final List<Map<String, dynamic>> _counterCart = <Map<String, dynamic<<[];
+  final List<Map<String, dynamic>> _counterCart = <Map<String, dynamic>>[];
   final List<Map<String, dynamic>> _counterHeldOrders =
-      <Map<String, dynamic<<[];
+      <Map<String, dynamic>>[];
   String? _activeCounterHeldId;
   int _counterHeldSeq = 1;
 
@@ -598,7 +598,7 @@ class _VipPosShellState extends State<VipPosShell> {
   }
 
   List<Map<String, dynamic>> _parseItems(Object? raw) {
-    if (raw is! List) return const <Map<String, dynamic<<[];
+    if (raw is! List) return const <Map<String, dynamic>>[];
     return raw
         .where((e) => e is Map)
         .map((e) => Map<String, dynamic>.from(e as Map))
@@ -1845,7 +1845,7 @@ class _VipPosShellState extends State<VipPosShell> {
     final shopPhone = (shopData['shopPhone'] ?? _shopPhone).toString();
 
     int totalQty = 0;
-    final parsed = <Map<String, dynamic<<[];
+    final parsed = <Map<String, dynamic>>[];
     for (final raw in items) {
       final q = (raw['qty'] as int?) ?? 1;
       final p = (raw['price'] as int?) ?? 0;
@@ -2577,8 +2577,8 @@ class _VipPosShellState extends State<VipPosShell> {
               .limit(300)
               .snapshots(),
           builder: (context, ordSnap) {
-            final allOrders = <Map<String, dynamic<<[];
-            final dayOrders = <Map<String, dynamic<<[];
+            final allOrders = <Map<String, dynamic>>[];
+            final dayOrders = <Map<String, dynamic>>[];
             int netSales = 0;
             final revMap = <String, int>{};
             final costMap = <String, int>{};
@@ -2625,7 +2625,7 @@ class _VipPosShellState extends State<VipPosShell> {
                   .limit(200)
                   .snapshots(),
               builder: (context, purSnap) {
-                final dayPurchases = <Map<String, dynamic<<[];
+                final dayPurchases = <Map<String, dynamic>>[];
                 int totalImport = 0;
                 for (final d in purSnap.data?.docs ?? const []) {
                   final m = _asMap(d.data());
