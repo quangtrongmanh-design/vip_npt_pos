@@ -1019,7 +1019,7 @@ class _VipPosShellState extends State<VipPosShell> {
     } catch (_) {}
   }
 
-  Future<void> _exportAccountingExcel(
+  Future<void> _printReceiptManual(
   List> orders,
   List> purchases,
   Map<String, dynamic> shopData,
@@ -1199,8 +1199,11 @@ class _VipPosShellState extends State<VipPosShell> {
     }
   }
 
-  Future<void> _exportAccountingExcel(List> orders,
-      List> purchases, Map<String, dynamic> shopData) async {
+  Future<void> _exportAccountingExcel(
+    List> orders,
+    List> purchases,
+    Map<String, dynamic> shopData,
+  ) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final excel = xls.Excel.createExcel();
