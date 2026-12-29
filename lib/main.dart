@@ -1022,7 +1022,7 @@ class _VipPosShellState extends State<VipPosShell> {
   Future<void> _printReceiptManual({
   String orderCode = 'HD-COUNTER',
   String paymentLabel = 'Tiền mặt',
-  List> items = const [],
+  List<dynamic> items = const [],
   int totalAmount = 0,
 }) async {
     final id = _printerId.trim();
