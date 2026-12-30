@@ -421,6 +421,7 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
     }
     return false;
   }
+
   void _demoClientAction(String actionName, String clientId) {
     if (!_ensureHostPermission(context, actionName)) return;
     _recordAudit('CLIENT_$actionName', clientId);
@@ -429,32 +430,75 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
       SnackBar(content: Text('Đã thực hiện $actionName cho $clientId')),
     );
   }
-  void _handleBackAction(BuildContext context) {
-  final nav = Navigator.of(context);
-  if (nav.canPop()) {
-    nav.pop();
-    return;
-  }
-  if (_tabHistory.length > 1) {
-    _tabHistory.removeLast();
-    final prevTab = _tabHistory.last;
-    setState(() {
-      _bottomTab = prevTab;
-      if (prevTab == 0) _homeMode = 0;
-    });
-    return;
-  }
-  if (_bottomTab != 0) {
-    setState(() {
-      _bottomTab = 0;
-      _homeMode = 0;
-      _tabHistory
-        ..clear()
-        ..add(0);
-    });
-  }
-}
 
+  bool _deleteCategorySafe({
+    required String categoryId,
+    required List> categories,
+    required List> products,
+    String fallbackCategoryId = 'other',
+    bool archiveOnly = false,
+  }) {
+    if (!_ensureHostPermission(context, 'xóa nhóm', isCatalogAction: true)) {
+      return false;
+    }
+
+    final hasProducts = products.any(
+      (p) => (p['categoryId'] ?? '').toString() == categoryId,
+    );
+
+    if (hasProducts && !archiveOnly) {
+      for (final p in products) {
+        if ((p['categoryId'] ?? '').toString() == categoryId) {
+          p['categoryId'] = fallbackCategoryId;
+        }
+      }
+      _recordAudit(
+        'REASSIGN_CATEGORY_PRODUCTS',
+        '$categoryId->$fallbackCategoryId',
+      );
+    }
+
+    final idx = categories.indexWhere(
+      (c) => (c['id'] ?? '').toString() == categoryId,
+    );
+    if (idx >= 0) {
+      if (archiveOnly) {
+        categories[idx]['isArchived'] = true;
+        categories[idx]['isActive'] = false;
+        _recordAudit('ARCHIVE_CATEGORY', categoryId);
+      } else {
+        categories.removeAt(idx);
+        _recordAudit('DELETE_CATEGORY', categoryId);
+      }
+    }
+    return true;
+  }
+
+  void _handleBackAction(BuildContext context) {
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+      return;
+    }
+    if (_tabHistory.length > 1) {
+      _tabHistory.removeLast();
+      final prevTab = _tabHistory.last;
+      setState(() {
+        _bottomTab = prevTab;
+        if (prevTab == 0) _homeMode = 0;
+      });
+      return;
+    }
+    if (_bottomTab != 0) {
+      setState(() {
+        _bottomTab = 0;
+        _homeMode = 0;
+        _tabHistory
+          ..clear()
+          ..add(0);
+      });
+    }
+  }
 Widget? _buildHeaderBackButton(BuildContext context, {bool isSubRoute = false}) {
   final canPopRoute = isSubRoute || Navigator.of(context).canPop();
   final hasTabHistory = _tabHistory.length > 1 || _bottomTab != 0;
