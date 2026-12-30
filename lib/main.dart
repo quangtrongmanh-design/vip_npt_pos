@@ -361,96 +361,61 @@ class _VipPosShellState extends State<VipPosShell> {
 
   int _poSeq = 3;
 
-  final List<int> _tabHistory = <int>[0];
+final List<int> _tabHistory = <int>[0];
 
-  void _selectTab(int index) {
-    setState(() {
-      if (index == 0) _homeMode = 0;
-      if (index != _bottomTab) {
-        _bottomTab = index;
-        if (_tabHistory.isEmpty || _tabHistory.last != index) {
-          _tabHistory.add(index);
-        }
+void _selectTab(int index) {
+  setState(() {
+    if (index == 0) _homeMode = 0;
+    if (index != _bottomTab) {
+      _bottomTab = index;
+      if (_tabHistory.isEmpty || _tabHistory.last != index) {
+        _tabHistory.add(index);
       }
+    }
+  });
+}
+
+void _handleBackAction(BuildContext context) {
+  final nav = Navigator.of(context);
+  if (nav.canPop()) {
+    nav.pop();
+    return;
+  }
+  if (_tabHistory.length > 1) {
+    _tabHistory.removeLast();
+    final prevTab = _tabHistory.last;
+    setState(() {
+      _bottomTab = prevTab;
+      if (prevTab == 0) _homeMode = 0;
+    });
+    return;
+  }
+  if (_bottomTab != 0) {
+    setState(() {
+      _bottomTab = 0;
+      _homeMode = 0;
+      _tabHistory
+        ..clear()
+        ..add(0);
     });
   }
+}
 
-  void _handleBackAction(BuildContext context) {
-    final nav = Navigator.of(context);
-    if (nav.canPop()) {
-      nav.pop();
-      return;
-    }
-    if (_tabHistory.length > 1) {
-      _tabHistory.removeLast();
-      final prevTab = _tabHistory.last;
-      setState(() {
-        _bottomTab = prevTab;
-        if (prevTab == 0) _homeMode = 0;
-      });
-      return;
-    }
-    if (_bottomTab != 0) {
-      setState(() {
-        _bottomTab = 0;
-        _homeMode = 0;
-        _tabHistory
-          ..clear()
-          ..add(0);
-      });
-    }
-  }
+Widget? _buildHeaderBackButton(BuildContext context, {bool isSubRoute = false}) {
+  final canPopRoute = isSubRoute || Navigator.of(context).canPop();
+  final hasTabHistory = _tabHistory.length > 1 || _bottomTab != 0;
+  if (!canPopRoute && !hasTabHistory) return null;
 
-  Widget? _buildHeaderBackButton(BuildContext context, {bool isSubRoute = false}) {
-    final canPopRoute = isSubRoute || Navigator.of(context).canPop();
-    final hasTabHistory = _tabHistory.length > 1 || _bottomTab != 0;
-    if (!canPopRoute && !hasTabHistory) return null;
+  return IconButton(
+    icon: const Icon(Icons.arrow_back, color: Colors.white),
+    tooltip: 'Quay lại',
+    onPressed: () => _handleBackAction(context),
+  );
+}
 
-    return IconButton(
-      icon: const Icon(Icons.arrow_back, color: Colors.white),
-      tooltip: 'Quay lại',
-      onPressed: () => _handleBackAction(context),
-    );
-  }
-
-  void _handleBackAction(BuildContext context) {
-    final nav = Navigator.of(context);
-    if (nav.canPop()) {
-      nav.pop();
-      return;
-    }
-    if (_tabHistory.length > 1) {
-      _tabHistory.removeLast();
-      final prevTab = _tabHistory.last;
-      setState(() => _currentTabIndex = prevTab);
-      return;
-    }
-    if (_currentTabIndex != 0) {
-      setState(() {
-        _currentTabIndex = 0;
-        _tabHistory
-          ..clear()
-          ..add(0);
-      });
-    }
-  }
-
-  Widget? _buildHeaderBackButton(BuildContext context, {bool isSubRoute = false}) {
-    final canPopRoute = isSubRoute || Navigator.of(context).canPop();
-    final hasTabHistory = _tabHistory.length > 1 || _currentTabIndex != 0;
-    if (!canPopRoute && !hasTabHistory) return null;
-
-    return IconButton(
-      icon: const Icon(Icons.arrow_back, color: Colors.white),
-      tooltip: 'Quay lại',
-      onPressed: () => _handleBackAction(context),
-    );
-  }
-
-  final List> _counterCart = >[];
-  final List> _counterHeldOrders =
-      >[];
-  final List<Map<String, dynamic>> _counterCart = <Map<String, dynamic>>[];
+final List> _counterCart = >[];
+final List> _counterHeldOrders =
+    >[];  final List<Map<String, dynamic>> _counterCart = <Map<String, dynamic>>[];
   final List<Map<String, dynamic>> _counterHeldOrders =
       <Map<String, dynamic>>[];
   String? _activeCounterHeldId;
