@@ -378,14 +378,40 @@ final List<int> _tabHistory = <int>[0];
       if (index == 0) _homeMode = 0;
       if (index != _bottomTab) {
         _bottomTab = index;
-      if (_tabHistory.isEmpty || _tabHistory.last != index) {
+if (_tabHistory.isEmpty || _tabHistory.last != index) {
         _tabHistory.add(index);
       }
     }
   });
 }
 
-void _handleBackAction(BuildContext context) {
+  void _recordAudit(String action, String targetId) {
+    final roleLabel = _deviceRole == DeviceRole.host ? 'HOST' : 'CLIENT';
+    _auditLogs.insert(
+      0,
+      AuditLogEntry(
+        actorRole: roleLabel,
+        deviceId: _deviceId,
+        action: action,
+        targetId: targetId,
+        timestamp: DateTime.now(),
+      ),
+    );
+  }
+
+  bool _ensureHostPermission(BuildContext context, String actionLabel) {
+    final allowed = _deviceRole == DeviceRole.host;
+    if (allowed) return true;
+    _recordAudit('BLOCKED_$actionLabel', _deviceId);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Chỉ máy chủ (HOST) mới được $actionLabel.'),
+      ),
+    );
+    return false;
+  }
+
+  void _handleBackAction(BuildContext context) {
   final nav = Navigator.of(context);
   if (nav.canPop()) {
     nav.pop();
