@@ -1,3 +1,4 @@
+import 'pos_guards.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -367,12 +368,16 @@ final List<int> _tabHistory = <int>[0];
     if (idx < 0) return 0;
     return (_counterCart[idx]['qty'] as int?) ?? 0;
   }
-  
-void _selectTab(int index) {
-  setState(() {
-    if (index == 0) _homeMode = 0;
-    if (index != _bottomTab) {
-      _bottomTab = index;
+
+  DeviceRole _deviceRole = DeviceRole.host;
+  String _deviceId = 'vip_host_01';
+  final List<AuditLogEntry> _auditLogs = [];
+
+  void _selectTab(int index) {
+    setState(() {
+      if (index == 0) _homeMode = 0;
+      if (index != _bottomTab) {
+        _bottomTab = index;
       if (_tabHistory.isEmpty || _tabHistory.last != index) {
         _tabHistory.add(index);
       }
