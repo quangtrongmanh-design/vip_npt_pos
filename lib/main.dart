@@ -361,6 +361,13 @@ class _VipPosShellState extends State<VipPosShell> {
 
 final List<int> _tabHistory = <int>[0];
 
+  int _counterQtyOf(String itemId) {
+    final idx =
+        _counterCart.indexWhere((e) => (e['id'] ?? '').toString() == itemId);
+    if (idx < 0) return 0;
+    return (_counterCart[idx]['qty'] as int?) ?? 0;
+  }
+  
 void _selectTab(int index) {
   setState(() {
     if (index == 0) _homeMode = 0;
@@ -3139,35 +3146,113 @@ final _counterCart = >[];
                     mainAxisSpacing: 10,
                   ),
                   itemCount: filtered.length,
-                  itemBuilder: (_, i) {
+itemBuilder: (_, i) {
                     final m = Map<String, dynamic>.from(filtered[i] as Map);
                     final img = (m['imageUrl'] ?? '').toString();
-                    return InkWell(
-                      onTap: () => _addCounterItem(m),
-                      child: Card(
-                        clipBehavior: Clip.antiAlias,
+                    final itemId = (m['id'] ?? m['name'] ?? '').toString();
+                    final qty = _counterQtyOf(itemId);
+
+                    return Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => _addCounterItem(m),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(child: _buildDishImage(img)),
+                            Expanded(
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  _buildDishImage(img),
+                                  if (qty > 0)
+                                    Positioned(
+                                      top: 6,
+                                      left: 6,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFFF9800),
+                                          borderRadius: BorderRadius.circular(12),
+                                        ),
+                                        child: Text(
+                                          '$qty',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  if (qty > 0)
+                                    Positioned(
+                                      top: 4,
+                                      right: 4,
+                                      child: Material(
+                                        color: Colors.black.withOpacity(0.72),
+                                        shape: const CircleBorder(),
+                                        child: InkWell(
+                                          customBorder: const CircleBorder(),
+                                          onTap: () {
+                                            final idx = _counterCart.indexWhere(
+                                              (e) =>
+                                                  (e['id'] ?? '').toString() ==
+                                                  itemId,
+                                            );
+                                            if (idx < 0) return;
+                                            setState(() {
+                                              final curQty =
+                                                  (_counterCart[idx]['qty']
+                                                      as int?) ??
+                                                  1;
+                                              if (curQty <= 1) {
+                                                _counterCart.removeAt(idx);
+                                              } else {
+                                                _counterCart[idx] = {
+                                                  ..._counterCart[idx],
+                                                  'qty': curQty - 1,
+                                                };
+                                              }
+                                            });
+                                          },
+                                          child: const SizedBox(
+                                            width: 30,
+                                            height: 30,
+                                            child: Icon(
+                                              Icons.remove,
+                                              color: Colors.white,
+                                              size: 18,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
                             Padding(
-                              padding:
-                                  const EdgeInsets.fromLTRB(10, 10, 10, 12),
+                              padding: const EdgeInsets.all(8),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('${m['name']}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w700)),
-                                  const SizedBox(height: 6),
-                                  Text(_vnd((m['price'] as int?) ?? 0),
-                                      style: const TextStyle(
-                                          fontSize: 16,
-                                          color: Color(0xFFFF9800),
-                                          fontWeight: FontWeight.w800)),
+                                  Text(
+                                    '${m['name']}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    _vnd((m['price'] as int?) ?? 0),
+                                    style: const TextStyle(
+                                      color: Color(0xFFFF9800),
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
