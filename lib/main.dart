@@ -399,18 +399,36 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
     );
   }
 
-  bool _ensureHostPermission(BuildContext context, String actionLabel) {
-    final allowed = _deviceRole == DeviceRole.host;
+  bool _ensureHostPermission(
+    BuildContext context,
+    String actionLabel, {
+    bool isCatalogAction = false,
+  }) {
+    final allowed = isCatalogAction
+        ? StaffPermission.canManageCatalog(_deviceRole)
+        : StaffPermission.canManageClients(_deviceRole);
     if (allowed) return true;
+
     _recordAudit('BLOCKED_$actionLabel', _deviceId);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('Chỉ máy chủ (HOST) mới được $actionLabel.'),
-      ),
-    );
+    if (context.mounted) {
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('Chỉ máy chủ (HOST) mới được $actionLabel.'),
+        ),
+      );
+    }
     return false;
   }
-
+  void _demoClientAction(String actionName, String clientId) {
+    if (!_ensureHostPermission(context, actionName)) return;
+    _recordAudit('CLIENT_$actionName', clientId);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Đã thực hiện $actionName cho $clientId')),
+    );
+  }
   void _handleBackAction(BuildContext context) {
   final nav = Navigator.of(context);
   if (nav.canPop()) {
