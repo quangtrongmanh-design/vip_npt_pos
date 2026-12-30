@@ -474,6 +474,38 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
     return true;
   }
 
+  bool _deactivateOrDeleteProductSafe({
+    required String productId,
+    required List> products,
+    required bool hasTransactions,
+    bool forceHardDelete = false,
+  }) {
+    if (!_ensureHostPermission(
+      context,
+      'xóa sản phẩm',
+      isCatalogAction: true,
+    )) {
+      return false;
+    }
+
+    final idx = products.indexWhere(
+      (p) => (p['id'] ?? '').toString() == productId,
+    );
+    if (idx < 0) return false;
+
+    final canHardDelete =
+        forceHardDelete && StaffPermission.canDeleteHardProduct(hasTransactions);
+
+    if (canHardDelete) {
+      products.removeAt(idx);
+      _recordAudit('DELETE_PRODUCT_HARD', productId);
+    } else {
+      products[idx]['isActive'] = false;
+      _recordAudit('DEACTIVATE_PRODUCT', productId);
+    }
+    return true;
+  }
+
   void _handleBackAction(BuildContext context) {
     final nav = Navigator.of(context);
     if (nav.canPop()) {
@@ -499,8 +531,8 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
       });
     }
   }
-Widget? _buildHeaderBackButton(BuildContext context, {bool isSubRoute = false}) {
-  final canPopRoute = isSubRoute || Navigator.of(context).canPop();
+
+  Widget? _buildHeaderBackButton(BuildContext context, {bool isSubRoute = false}) {  final canPopRoute = isSubRoute || Navigator.of(context).canPop();
   final hasTabHistory = _tabHistory.length > 1 || _bottomTab != 0;
   if (!canPopRoute && !hasTabHistory) return null;
 
