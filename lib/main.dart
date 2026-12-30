@@ -359,8 +359,6 @@ class _VipPosShellState extends State<VipPosShell> {
   int _billSeq = 21;
   int _poSeq = 3;
 
-  int _poSeq = 3;
-
 final List<int> _tabHistory = <int>[0];
 
 void _selectTab(int index) {
@@ -415,10 +413,7 @@ Widget? _buildHeaderBackButton(BuildContext context, {bool isSubRoute = false}) 
 
 final List> _counterCart = >[];
 final List> _counterHeldOrders =
-    >[];  final List<Map<String, dynamic>> _counterCart = <Map<String, dynamic>>[];
-  final List<Map<String, dynamic>> _counterHeldOrders =
-      <Map<String, dynamic>>[];
-  String? _activeCounterHeldId;
+    >[];  String? _activeCounterHeldId;
   int _counterHeldSeq = 1;
 
   String _reportFilter = 'day'; // 'day' | 'week' | 'month' | 'year'
