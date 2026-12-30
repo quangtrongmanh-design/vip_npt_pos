@@ -433,8 +433,8 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
 
   bool _deleteCategorySafe({
     required String categoryId,
-    required List> categories,
-    required List> products,
+    required List<Map<String, dynamic>> categories,
+    required List<Map<String, dynamic>> products,
     String fallbackCategoryId = 'other',
     bool archiveOnly = false,
   }) {
@@ -476,7 +476,7 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
 
   bool _deactivateOrDeleteProductSafe({
     required String productId,
-    required List> products,
+    required List<Map<String, dynamic>> products,
     required bool hasTransactions,
     bool forceHardDelete = false,
   }) {
