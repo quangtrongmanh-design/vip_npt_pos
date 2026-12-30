@@ -411,9 +411,10 @@ Widget? _buildHeaderBackButton(BuildContext context, {bool isSubRoute = false}) 
   );
 }
 
-final List> _counterCart = >[];
-final List> _counterHeldOrders =
-    >[];  String? _activeCounterHeldId;
+final List> _CounterCart =
+    >[];
+  final List> _CounterHeldOrder = 
+      >[];String? _activeCounterHeldId;
   int _counterHeldSeq = 1;
 
   String _reportFilter = 'day'; // 'day' | 'week' | 'month' | 'year'
