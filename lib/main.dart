@@ -579,7 +579,7 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
     'SẠC XE ĐIỆN',
   ];
 
-  final List> _defaultMenu = [
+  final List<dynamic> _defaultMenu = [
     {
       'id': 'm1',
       'name': 'Bạc Xỉu',
@@ -781,8 +781,8 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
     return null;
   }
 
-  List> _parseItems(Object? raw) {
-    if (raw is! List) return const >[];
+  List<Map<String, dynamic>>_parseItems(Object? raw) {
+    if (raw is! List) return const [];
     return raw
         .where((e) => e is Map)
         .map((e) => Map<String, dynamic>.from(e as Map))
@@ -833,8 +833,8 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
     return dt.year == _day.year && dt.month == _day.month && dt.day == _day.day;
   }
 
-  List> _filterOrdersByPeriod(
-      List> orders) {
+  List<dynamic> _filterOrdersByPeriod(
+      List<dynamic> orders) {
     final now = DateTime.now();
     return orders.where((o) {
       final raw = o['createdAt'];
@@ -858,7 +858,7 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
   }
 
   Map<String, Map<String, num>> _buildSummaryByPeriod(
-    List> orders,
+    List<dynamic> orders,
     String mode,
   ) {
     final map = <String, Map<String, num>>{};
@@ -2434,7 +2434,7 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
     ];
     String selectedGroup = 'TẤT CẢ';
 
-    Future<void> saveTableItems(List> nextItems) async {
+    Future<void> saveTableItems(List<dynamic> nextItems) async {
       await tableDoc.set({
         'items': nextItems,
         'updatedAt': FieldValue.serverTimestamp(),
