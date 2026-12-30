@@ -2791,23 +2791,41 @@ final _counterCart = >[];
                           ),
                         ),
                         onSelected: (value) async {
+                          if (value == 'toggle_role') {
+                            setState(() {
+                              _deviceRole = _deviceRole == DeviceRole.host
+                                  ? DeviceRole.client
+                                  : DeviceRole.host;
+                              _deviceId = _deviceRole == DeviceRole.host
+                                  ? 'vip_host_01'
+                                  : 'vip_client_01';
+                            });
+                            _recordAudit(
+                              'SWITCH_ROLE',
+                              _deviceRole.name.toUpperCase(),
+                            );
+                            return;
+                          }
                           if (value == 'sub_device') {
-                            if (!widget.isOwner) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Chỉ MÁY CHỦ mới có quyền mở máy con.',
-                                  ),
-                                ),
-                              );
+                            if (!widget.isOwner ||
+                                !_ensureHostPermission(
+                                  context,
+                                  'mở máy con',
+                                )) {
                               return;
                             }
+                            _recordAudit('OPEN_SUB_DEVICE', 'sub_device');
                             _openSubDeviceDialog();
+                          } else if (value == 'reset_pin') {
+                            _demoClientAction('đổi PIN máy con', 'client_01');
+                          } else if (value == 'delete_client') {
+                            _demoClientAction('xóa máy con', 'client_01');
                           } else if (value == 'logout') {
+                            _recordAudit('LOGOUT', _deviceId);
                             final p = await SharedPreferences.getInstance();
                             await p.remove('actor_pin');
                             await p.remove('shop_code');
-                            if (!mounted) return;
+                            if (!context.mounted) return;
                             Navigator.pushReplacement(
                               context,
                               MaterialPageRoute(
@@ -2816,10 +2834,21 @@ final _counterCart = >[];
                             );
                           }
                         },
-                        itemBuilder: (ctx) => const [
-                          PopupMenuItem(
+                        itemBuilder: (ctx) => [
+                          PopupMenuItem<String>(
+                            value: 'toggle_role',
+                            child: Text(
+                              _deviceRole == DeviceRole.host
+                                  ? 'Vai trò: HOST (đổi sang CLIENT)'
+                                  : 'Vai trò: CLIENT (đổi sang HOST)',
+                            ),
+                          ),
+                          const PopupMenuDivider(),
+                          PopupMenuItem<String>(
                             value: 'sub_device',
-                            child: Row(
+                            enabled: widget.isOwner &&
+                                StaffPermission.canManageClients(_deviceRole),
+                            child: const Row(
                               children: [
                                 Icon(Icons.devices, color: Color(0xFF1E88E5)),
                                 SizedBox(width: 10),
@@ -2827,7 +2856,34 @@ final _counterCart = >[];
                               ],
                             ),
                           ),
-                          PopupMenuItem(
+                          PopupMenuItem<String>(
+                            value: 'reset_pin',
+                            enabled: StaffPermission.canManageClients(
+                              _deviceRole,
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(Icons.pin, color: Color(0xFFFB8C00)),
+                                SizedBox(width: 10),
+                                Text('Đổi PIN máy con'),
+                              ],
+                            ),
+                          ),
+                          PopupMenuItem<String>(
+                            value: 'delete_client',
+                            enabled: StaffPermission.canManageClients(
+                              _deviceRole,
+                            ),
+                            child: const Row(
+                              children: [
+                                Icon(Icons.delete_outline, color: Colors.red),
+                                SizedBox(width: 10),
+                                Text('Xóa máy con'),
+                              ],
+                            ),
+                          ),
+                          const PopupMenuDivider(),
+                          const PopupMenuItem<String>(
                             value: 'logout',
                             child: Row(
                               children: [
@@ -2878,7 +2934,7 @@ final _counterCart = >[];
       },
     );
   }
-
+  
   Widget _hubView(
   List<Map<String, dynamic>> orders,
   List<Map<String, dynamic>> purchases,
