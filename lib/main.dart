@@ -505,7 +505,7 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
     }
     return true;
   }
-
+  
   void _handleBackAction(BuildContext context) {
     final nav = Navigator.of(context);
     if (nav.canPop()) {
