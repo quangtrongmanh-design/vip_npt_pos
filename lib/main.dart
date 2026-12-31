@@ -345,7 +345,7 @@ class VipPosShell extends StatefulWidget {
   });
 
   @override
-  State<VipPosShell> createState() => _VipPosShellState();
+State<VipPosShell> createState() => _VipPosShellState();
 }
 
 class _VipPosShellState extends State<VipPosShell> {
@@ -360,7 +360,7 @@ class _VipPosShellState extends State<VipPosShell> {
   int _billSeq = 21;
   int _poSeq = 3;
 
-final List<int> _tabHistory = <int>[0];
+  final List<int> _tabHistory = <int>[0];
 
   int _counterQtyOf(String itemId) {
     final idx =
@@ -378,12 +378,12 @@ final List<int> _tabHistory = <int>[0];
       if (index == 0) _homeMode = 0;
       if (index != _bottomTab) {
         _bottomTab = index;
-if (_tabHistory.isEmpty || _tabHistory.last != index) {
-        _tabHistory.add(index);
+        if (_tabHistory.isEmpty || _tabHistory.last != index) {
+          _tabHistory.add(index);
+        }
       }
-    }
-  });
-}
+    });
+  }
 
   void _recordAudit(String action, String targetId) {
     final roleLabel = _deviceRole == DeviceRole.host ? 'HOST' : 'CLIENT';
@@ -433,8 +433,8 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
 
   bool _deleteCategorySafe({
     required String categoryId,
-    required List<Map<String, dynamic>> categories,
-    required List<Map<String, dynamic>> products,
+    required List> categories,
+    required List> products,
     String fallbackCategoryId = 'other',
     bool archiveOnly = false,
   }) {
@@ -476,7 +476,7 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
 
   bool _deactivateOrDeleteProductSafe({
     required String productId,
-    required List<Map<String, dynamic>> products,
+    required List> products,
     required bool hasTransactions,
     bool forceHardDelete = false,
   }) {
@@ -505,7 +505,7 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
     }
     return true;
   }
-  
+
   void _handleBackAction(BuildContext context) {
     final nav = Navigator.of(context);
     if (nav.canPop()) {
@@ -532,7 +532,24 @@ if (_tabHistory.isEmpty || _tabHistory.last != index) {
     }
   }
 
-  Widget? _buildHeaderBackButton(BuildContext context, {bool isSubRoute = false}) {
+  String _fmtShortDate(DateTime d) {
+    final dd = d.day.toString().padLeft(2, '0');
+    final mm = d.month.toString().padLeft(2, '0');
+    return '$dd/$mm/${d.year}';
+  }
+
+  Widget? _buildHeaderBackButton(BuildContext context,
+      {bool isSubRoute = false}) {
+    final canPopRoute = isSubRoute || Navigator.of(context).canPop();
+    final hasTabHistory = _tabHistory.length > 1 || _bottomTab != 0;
+    if (!canPopRoute && !hasTabHistory) return null;
+
+    return IconButton(
+      icon: const Icon(Icons.arrow_back, color: Colors.white),
+      tooltip: 'Quay lại',
+      onPressed: () => _handleBackAction(context),
+    );
+  }_buildHeaderBackButton(BuildContext context, {bool isSubRoute = false}) {
   final canPopRoute = isSubRoute || Navigator.of(context).canPop();
   final hasTabHistory = _tabHistory.length > 1 || _bottomTab != 0;
   if (!canPopRoute && !hasTabHistory) return null;
