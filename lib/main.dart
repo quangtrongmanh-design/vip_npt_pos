@@ -3135,6 +3135,7 @@ void _openOrderHistoryScreen({
       ...groups.map((g) => g.toString().trim()).where((g) => g.isNotEmpty),
     ];
     String selectedGroup = 'TẤT CẢ';
+    bool showMoreActions = false;
 
     Future<void> saveTableItems(List<dynamic> nextItems) async {
       await tableDoc.set({
@@ -3152,6 +3153,7 @@ void _openOrderHistoryScreen({
             builder: (ctx, snap) {
               final docData = _asMap(snap.data?.data()) ?? {};
               final items = _parseItems(docData['items']);
+              final note = (docData['note'] ?? '').toString();
 
               final filteredMenu = selectedGroup == 'TẤT CẢ'
                   ? menu
@@ -3334,32 +3336,252 @@ void _openOrderHistoryScreen({
                       ),
 
                     // Thanh tổng & Xem đơn
+                    if (showMoreActions)
+                      Container(
+                        color: const Color(0xFFFFF3E0),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        child: Wrap(
+                          spacing: 8,
+                          children: [
+                            ActionChip(
+                              label: const Text('Ghi chú'),
+                              onPressed: () async {
+                                final ctrl = TextEditingController(text: note);
+                                final saved = await showDialog<bool>(
+                                  context: ctx,
+                                  builder: (d) => AlertDialog(
+                                    title: const Text('Ghi chú đơn'),
+                                    content: TextField(
+                                      controller: ctrl,
+                                      decoration: const InputDecoration(
+                                        hintText: 'Không bắt buộc nhập',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(d, false),
+                                          child: const Text('Hủy')),
+                                      ElevatedButton(
+                                          onPressed: () =>
+                                              Navigator.pop(d, true),
+                                          child: const Text('Lưu')),
+                                    ],
+                                  ),
+                                );
+                                if (saved == true) {
+                                  await tableDoc.set({
+                                    'note': ctrl.text.trim(),
+                                    'updatedAt': FieldValue.serverTimestamp(),
+                                  }, SetOptions(merge: true));
+                                }
+                              },
+                            ),
+                            ActionChip(
+                              label: const Text('Chuyển bàn'),
+                              onPressed: () async {
+                                final targetCtrl = TextEditingController(
+                                    text: '${zoneId}_$idx');
+                                final ok = await showDialog<bool>(
+                                  context: ctx,
+                                  builder: (d) => AlertDialog(
+                                    title: const Text('Chuyển bàn'),
+                                    content: TextField(
+                                      controller: targetCtrl,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Mã bàn đích (VD: vong_2)',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(d, false),
+                                          child: const Text('Hủy')),
+                                      ElevatedButton(
+                                          onPressed: () =>
+                                              Navigator.pop(d, true),
+                                          child: const Text('Chuyển')),
+                                    ],
+                                  ),
+                                );
+                                final dst = targetCtrl.text.trim();
+                                if (ok == true &&
+                                    dst.isNotEmpty &&
+                                    dst != '${zoneId}_$idx') {
+                                  await _tablesCol.doc(dst).set({
+                                    'items': items,
+                                    'note': note,
+                                    'openedBy': widget.actorName,
+                                    'updatedAt': FieldValue.serverTimestamp(),
+                                  }, SetOptions(merge: true));
+                                  await tableDoc.delete();
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                }
+                              },
+                            ),
+                            ActionChip(
+                              label: const Text('Gộp bàn'),
+                              onPressed: () async {
+                                final targetCtrl = TextEditingController();
+                                final ok = await showDialog<bool>(
+                                  context: ctx,
+                                  builder: (d) => AlertDialog(
+                                    title: const Text('Gộp bàn'),
+                                    content: TextField(
+                                      controller: targetCtrl,
+                                      decoration: const InputDecoration(
+                                        labelText:
+                                            'Gộp vào bàn (VD: via_he_1)',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                    ),
+                                    actions: [
+                                      TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(d, false),
+                                          child: const Text('Hủy')),
+                                      ElevatedButton(
+                                          onPressed: () =>
+                                              Navigator.pop(d, true),
+                                          child: const Text('Gộp')),
+                                    ],
+                                  ),
+                                );
+                                final dst = targetCtrl.text.trim();
+                                if (ok == true && dst.isNotEmpty) {
+                                  final dstSnap =
+                                      await _tablesCol.doc(dst).get();
+                                  final dstData = _asMap(dstSnap.data()) ?? {};
+                                  final merged = [
+                                    ..._parseItems(dstData['items']),
+                                    ...items,
+                                  ];
+                                  await _tablesCol.doc(dst).set({
+                                    'items': merged,
+                                    'note': [
+                                      (dstData['note'] ?? '').toString(),
+                                      note,
+                                    ].where((s) => s.isNotEmpty).join(' | '),
+                                    'updatedAt': FieldValue.serverTimestamp(),
+                                  }, SetOptions(merge: true));
+                                  await tableDoc.delete();
+                                  if (ctx.mounted) Navigator.pop(ctx);
+                                }
+                              },
+                            ),
+                            ActionChip(
+                              label: const Text('Tách đơn'),
+                              onPressed: () async {
+                                if (items.length < 2) return;
+                                final moved = items.last;
+                                final remain =
+                                    items.sublist(0, items.length - 1);
+                                await saveTableItems(remain);
+                                await _ordersCol.add({
+                                  'billCode':
+                                      'BH${(_billSeq + 2).toString().padLeft(5, '0')}',
+                                  'zoneId': zoneId,
+                                  'tableIdx': idx,
+                                  'tableLabel': '$tableLabel (Tách)',
+                                  'items': [moved],
+                                  'total': ((moved['price'] as int?) ?? 0) *
+                                      ((moved['qty'] as int?) ?? 1),
+                                  'status': 'Chờ xác nhận',
+                                  'note': note,
+                                  'actorName': widget.actorName,
+                                  'createdAt': FieldValue.serverTimestamp(),
+                                });
+                                if (ctx.mounted) {
+                                  ScaffoldMessenger.of(ctx).showSnackBar(
+                                    const SnackBar(
+                                        content:
+                                            Text('Đã tách 1 món sang đơn phụ')),
+                                  );
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
                     Container(
                       color: Colors.white,
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Expanded(
-                            child: Text('Tổng ($totalQty): ${_vnd(subtotal)}',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800, fontSize: 16)),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('Tổng ($totalQty): ${_vnd(subtotal)}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 16)),
+                              if (note.isNotEmpty)
+                                Flexible(
+                                  child: Text('Ghi chú: $note',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          color: Colors.grey.shade700,
+                                          fontSize: 12)),
+                                ),
+                            ],
                           ),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFFFF9800),
-                              foregroundColor: Colors.white,
-                            ),
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              _openOrderSummaryScreen(
-                                zoneId: zoneId,
-                                idx: idx,
-                                menu: menu,
-                                groups: groups,
-                                shopData: shopData,
-                              );
-                            },
-                            child: const Text('Xem đơn'),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              IconButton(
+                                icon: Icon(showMoreActions
+                                    ? Icons.keyboard_arrow_down
+                                    : Icons.keyboard_arrow_up),
+                                onPressed: () => setLocalState(
+                                    () => showMoreActions = !showMoreActions),
+                              ),
+                              Expanded(
+                                child: OutlinedButton(
+                                  onPressed: () async {
+                                    await tableDoc.set({
+                                      'items': items,
+                                      'note': note,
+                                      'openedBy': widget.actorName,
+                                      'createdAt': docData['createdAt'] ??
+                                          FieldValue.serverTimestamp(),
+                                      'updatedAt': FieldValue.serverTimestamp(),
+                                    }, SetOptions(merge: true));
+                                    if (ctx.mounted) {
+                                      ScaffoldMessenger.of(ctx).showSnackBar(
+                                        const SnackBar(
+                                            content: Text('Đã lưu đơn')),
+                                      );
+                                    }
+                                  },
+                                  child: const Text('Lưu'),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: ElevatedButton(
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: const Color(0xFFFF9800),
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: () {
+                                    Navigator.pop(ctx);
+                                    _openOrderSummaryScreen(
+                                      zoneId: zoneId,
+                                      idx: idx,
+                                      menu: menu,
+                                      groups: groups,
+                                      shopData: shopData,
+                                    );
+                                  },
+                                  child: const Text('Xem đơn'),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -4077,7 +4299,6 @@ void _openOrderHistoryScreen({
       },
     );
   }
-
   Widget _zoneChip(String id, String label, String badge) {
     final active = _zoneId == id;
     return InkWell(
