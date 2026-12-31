@@ -2275,6 +2275,691 @@ class _VipPosShellState extends State<VipPosShell> {
     );
   }
 
+void _openOrderHistoryScreen({
+    required List<dynamic> menu,
+    required List<dynamic> groups,
+    required Map<String, dynamic> shopData,
+  }) {
+    DateTime startDate = DateTime.now();
+    DateTime endDate = DateTime.now();
+    String rangeLabel = 'Hôm nay';
+    String statusFilter = 'ALL';
+    String searchQuery = '';
+    String sortBy = 'createdAt';
+    bool showSearch = false;
+
+    DateTime orderDate(Map<String, dynamic> o) {
+      final raw = o['createdAt'];
+      if (raw is DateTime) return raw;
+      if (raw is Timestamp) return raw.toDate();
+      return DateTime.tryParse('$raw') ?? DateTime.now();
+    }
+
+    String orderStatus(Map<String, dynamic> o) {
+      final s = (o['status'] ?? 'Hoàn thành').toString().trim();
+      return s.isEmpty ? 'Hoàn thành' : s;
+    }
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setStateView) {
+            Future<void> pickTimeRange() async {
+              final now = DateTime.now();
+              final picked = await showModalBottomSheet>(
+                context: ctx,
+                isScrollControlled: true,
+                builder: (sheetCtx) {
+                  final presets = [
+                    ('Hôm nay', 0, 0),
+                    ('Hôm qua', -1, -1),
+                    ('7 ngày qua', -6, 0),
+                    ('14 ngày qua', -13, 0),
+                    ('30 ngày qua', -29, 0),
+                  ];
+                  return SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Khung thời gian',
+                              style: TextStyle(
+                                  fontSize: 18, fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 10),
+                          ListTile(
+                            leading: const Icon(Icons.calendar_today,
+                                color: Color(0xFFFF9800)),
+                            title: const Text('Tùy chỉnh'),
+                            subtitle: const Text('Chọn khoảng ngày'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () async {
+                              final range = await showDateRangePicker(
+                                context: sheetCtx,
+                                firstDate: DateTime(2023, 1, 1),
+                                lastDate: DateTime(now.year + 2, 12, 31),
+                                initialDateRange: DateTimeRange(
+                                  start: startDate,
+                                  end: endDate,
+                                ),
+                              );
+                              if (range != null && sheetCtx.mounted) {
+                                Navigator.pop(sheetCtx, {
+                                  'label': 'Tùy chỉnh',
+                                  'start': range.start,
+                                  'end': range.end,
+                                });
+                              }
+                            },
+                          ),
+                          const Divider(),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: presets.map((p) {
+                              final s = DateTime(now.year, now.month, now.day)
+                                  .add(Duration(days: p.$2));
+                              final e = DateTime(now.year, now.month, now.day)
+                                  .add(Duration(days: p.$3));
+                              return OutlinedButton(
+                                onPressed: () => Navigator.pop(sheetCtx, {
+                                  'label': p.$1,
+                                  'start': s,
+                                  'end': e,
+                                }),
+                                child: Text(p.$1),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              );
+              if (picked != null) {
+                setStateView(() {
+                  rangeLabel = (picked['label'] ?? 'Tùy chỉnh').toString();
+                  startDate = picked['start'] as DateTime;
+                  endDate = picked['end'] as DateTime;
+                });
+              }
+            }
+
+            return Scaffold(
+              appBar: AppBar(
+                backgroundColor: const Color(0xFFFF9800),
+                foregroundColor: Colors.white,
+                leading: IconButton(
+                  icon: const Icon(Icons.arrow_back, color: Colors.white),
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+                title: const Text('Lịch sử đơn'),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.search),
+                    onPressed: () =>
+                        setStateView(() => showSearch = !showSearch),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.filter_alt_outlined),
+                    onPressed: pickTimeRange,
+                  ),
+                ],
+              ),
+              body: StreamBuilder<QuerySnapshot>(
+                stream: _ordersCol
+                    .orderBy('createdAt', descending: true)
+                    .limit(250)
+                    .snapshots(),
+                builder: (ctx, snap) {
+                  final allDocs = snap.data?.docs ?? const [];
+                  final fromDay = DateTime(
+                      startDate.year, startDate.month, startDate.day);
+                  final toDay = DateTime(
+                      endDate.year, endDate.month, endDate.day, 23, 59, 59);
+
+                  final orders = allDocs
+                      .map((d) {
+                        final m = _asMap(d.data()) ?? {};
+                        return {'_id': d.id, ...m};
+                      })
+                      .where((o) {
+                        final dt = orderDate(o);
+                        final inRange = !dt.isBefore(fromDay) &&
+                            !dt.isAfter(toDay);
+                        if (!inRange) return false;
+
+                        final st = orderStatus(o);
+                        if (statusFilter != 'ALL' && st != statusFilter) {
+                          return false;
+                        }
+                        if (searchQuery.trim().isNotEmpty) {
+                          final q = searchQuery.toLowerCase();
+                          final hay =
+                              '${_safeBillCode(o)} ${o['tableLabel'] ?? ''} ${o['customerName'] ?? ''} ${o['note'] ?? ''}'
+                                  .toLowerCase();
+                          if (!hay.contains(q)) return false;
+                        }
+                        return true;
+                      })
+                      .toList();
+
+                  if (sortBy == 'total') {
+                    orders.sort((a, b) => (((b['total'] as num?) ?? 0) -
+                            ((a['total'] as num?) ?? 0))
+                        .round());
+                  }
+
+                  final tabs = [
+                    ('ALL', 'Tất cả'),
+                    ('Chờ xác nhận', 'Chờ xác nhận'),
+                    ('Đã xác nhận', 'Đã xác nhận'),
+                    ('Đang xử lý', 'Đang xử lý'),
+                  ];
+
+                  return Column(
+                    children: [
+                      if (showSearch)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                          child: TextField(
+                            decoration: const InputDecoration(
+                              hintText: 'Tìm mã BH, bàn, khách, ghi chú...',
+                              prefixIcon: Icon(Icons.search),
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            onChanged: (v) =>
+                                setStateView(() => searchQuery = v),
+                          ),
+                        ),
+                      Container(
+                        color: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 6),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.chevron_left),
+                              onPressed: () => setStateView(() {
+                                rangeLabel = 'Tùy chỉnh';
+                                startDate = startDate
+                                    .subtract(const Duration(days: 1));
+                                endDate = endDate
+                                    .subtract(const Duration(days: 1));
+                              }),
+                            ),
+                            Expanded(
+                              child: InkWell(
+                                onTap: pickTimeRange,
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Icon(Icons.calendar_today,
+                                        size: 16, color: Color(0xFFFF9800)),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '$rangeLabel, ${startDate.day.toString().padLeft(2, '0')}/${startDate.month.toString().padLeft(2, '0')}/${startDate.year}',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.chevron_right),
+                              onPressed: () => setStateView(() {
+                                rangeLabel = 'Tùy chỉnh';
+                                startDate =
+                                    startDate.add(const Duration(days: 1));
+                                endDate =
+                                    endDate.add(const Duration(days: 1));
+                              }),
+                            ),
+                          ],
+                        ),
+                      ),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                        child: Row(
+                          children: tabs.map((t) {
+                            final active = statusFilter == t.$1;
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: Text(t.$2),
+                                selected: active,
+                                selectedColor: const Color(0xFFFF9800),
+                                labelStyle: TextStyle(
+                                  color: active ? Colors.white : Colors.black87,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                onSelected: (_) =>
+                                    setStateView(() => statusFilter = t.$1),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 6),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text('Số đơn: ${orders.length}',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700)),
+                            InkWell(
+                              onTap: () => setStateView(() {
+                                sortBy = sortBy == 'createdAt'
+                                    ? 'total'
+                                    : 'createdAt';
+                              }),
+                              child: Text(
+                                sortBy == 'createdAt'
+                                    ? 'Xem theo: Ngày tạo đơn'
+                                    : 'Xem theo: Tổng tiền',
+                                style: const TextStyle(
+                                    color: Color(0xFF1976D2),
+                                    fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: orders.isEmpty
+                            ? const Center(child: Text('Không có đơn nào'))
+                            : ListView.separated(
+                                padding: const EdgeInsets.all(10),
+                                itemCount: orders.length,
+                                separatorBuilder: (_, __) =>
+                                    const SizedBox(height: 8),
+                                itemBuilder: (_, i) {
+                                  final o = orders[i];
+                                  final items = _parseItems(o['items']);
+                                  final qtySum = items.fold<int>(
+                                      0,
+                                      (s, m) =>
+                                          s + ((m['qty'] as int?) ?? 1));
+                                  final total = ((o['total'] as num?) ??
+                                          items.fold<int>(
+                                              0,
+                                              (s, m) =>
+                                                  s +
+                                                  ((m['price'] as int?) ?? 0) *
+                                                      ((m['qty'] as int?) ??
+                                                          1)))
+                                      .round();
+                                  final tableName = (o['tableLabel'] ??
+                                          o['tableName'] ??
+                                          'Khách lẻ')
+                                      .toString();
+                                  final note = (o['note'] ?? '').toString();
+
+                                  return InkWell(
+                                    onTap: () => _openOrderDetailScreen(
+                                      order: o,
+                                      menu: menu,
+                                      groups: groups,
+                                      shopData: shopData,
+                                    ),
+                                    child: Card(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment
+                                                      .spaceBetween,
+                                              children: [
+                                                Text(_safeBillCode(o),
+                                                    style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        fontSize: 15)),
+                                                Text(_vnd(total),
+                                                    style: const TextStyle(
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        fontSize: 15)),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment
+                                                      .spaceBetween,
+                                              children: [
+                                                Text(
+                                                    '🕒 ${_fmtDateTime(o['createdAt'])}',
+                                                    style: TextStyle(
+                                                        color: Colors
+                                                            .grey.shade700,
+                                                        fontSize: 12)),
+                                                Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 2),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.green.shade50,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            6),
+                                                  ),
+                                                  child: Text(
+                                                    orderStatus(o),
+                                                    style: TextStyle(
+                                                        color: Colors
+                                                            .green.shade800,
+                                                        fontSize: 12,
+                                                        fontWeight:
+                                                            FontWeight.w700),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Row(
+                                              children: [
+                                                Chip(
+                                                  label: Text('Bàn: $tableName'),
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Text('$qtySum món'),
+                                              ],
+                                            ),
+                                            if (note.isNotEmpty)
+                                              Text('Ghi chú: $note',
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                      color: Colors
+                                                          .grey.shade700,
+                                                      fontSize: 12)),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  void _openOrderDetailScreen({
+    required Map<String, dynamic> order,
+    required List<dynamic> menu,
+    required List<dynamic> groups,
+    required Map<String, dynamic> shopData,
+  }) {
+    final items = _parseItems(order['items']);
+    final qtySum = items.fold<int>(0, (s, m) => s + ((m['qty'] as int?) ?? 1));
+    final subtotal = items.fold<int>(
+        0, (s, m) => s + ((m['price'] as int?) ?? 0) * ((m['qty'] as int?) ?? 1));
+    final total = ((order['total'] as num?) ?? subtotal).round();
+    final note = (order['note'] ?? '').toString().trim();
+    final cashier = (order['actorName'] ?? widget.actorName).toString();
+    final tableName =
+        (order['tableLabel'] ?? order['tableName'] ?? 'Khách lẻ').toString();
+    final docId = (order['_id'] ?? '').toString();
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (ctx) => Scaffold(
+          appBar: AppBar(
+            backgroundColor: const Color(0xFFFF9800),
+            foregroundColor: Colors.white,
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back, color: Colors.white),
+              onPressed: () => Navigator.pop(ctx),
+            ),
+            title: const Text('Chi tiết đơn'),
+            actions: [
+              TextButton(
+                onPressed: docId.isEmpty
+                    ? null
+                    : () async {
+                        final ok = await showDialog<bool>(
+                          context: ctx,
+                          builder: (d) => AlertDialog(
+                            title: const Text('Hủy đơn'),
+                            content: Text(
+                                'Xác nhận hủy phiếu ${_safeBillCode(order)}?'),
+                            actions: [
+                              TextButton(
+                                  onPressed: () => Navigator.pop(d, false),
+                                  child: const Text('Không')),
+                              ElevatedButton(
+                                  onPressed: () => Navigator.pop(d, true),
+                                  child: const Text('Hủy đơn')),
+                            ],
+                          ),
+                        );
+                        if (ok == true) {
+                          await _ordersCol.doc(docId).set({
+                            'status': 'Đã hủy',
+                            'cancelledAt': FieldValue.serverTimestamp(),
+                          }, SetOptions(merge: true));
+                          await _logAction('HỦY_ĐƠN', _safeBillCode(order),
+                              'Hủy đơn tại $tableName');
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        }
+                      },
+                child: const Text('Hủy đơn',
+                    style: TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+          body: Column(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      Text(_shopName,
+                          style: const TextStyle(
+                              fontSize: 22, fontWeight: FontWeight.w800)),
+                      Text(_shopAddress, textAlign: TextAlign.center),
+                      Text(_shopPhone),
+                      const SizedBox(height: 10),
+                      const Text('Hoá đơn chi tiết',
+                          style: TextStyle(
+                              fontSize: 19, fontWeight: FontWeight.w800)),
+                      Text('Số phiếu ${_safeBillCode(order)}'),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Ngày tạo'),
+                          Text(_fmtDateTime(order['createdAt'])),
+                        ],
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('T.Ngân: $cashier'),
+                          Text(tableName),
+                        ],
+                      ),
+                      const Divider(height: 24),
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('SL',
+                              style: TextStyle(fontWeight: FontWeight.w700)),
+                          Text('Tổng',
+                              style: TextStyle(fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                      const Divider(),
+                      ...items.map((m) {
+                        final name = (m['name'] ?? '').toString();
+                        final qty = (m['qty'] as int?) ?? 1;
+                        final line = ((m['price'] as int?) ?? 0) * qty;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(name,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700)),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text('$qty'),
+                                  Text(_vnd(line)),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                      if (note.isNotEmpty) ...[
+                        const Divider(),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text('Ghi chú: $note',
+                              style: const TextStyle(
+                                  fontStyle: FontStyle.italic)),
+                        ),
+                      ],
+                      const Divider(height: 24),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Tổng SL món'),
+                          Text('$qtySum'),
+                        ],
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Thành tiền',
+                              style: TextStyle(fontWeight: FontWeight.w700)),
+                          Text(_vnd(subtotal),
+                              style: const TextStyle(fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                      const Divider(),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Tổng thanh toán',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 16)),
+                          Text(_vnd(total),
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w800, fontSize: 16)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Container(
+                color: Colors.white,
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Column(
+                          children: [
+                            IconButton(
+                              icon: const Icon(Icons.print_outlined),
+                              onPressed: () {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                        'Đã gửi lệnh in bếp (${_printerPaperMm}mm)'),
+                                  ),
+                                );
+                              },
+                            ),
+                            const Text('In bếp', style: TextStyle(fontSize: 11)),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                      'Phiếu ${_safeBillCode(order)} - ${_vnd(total)}'),
+                                ),
+                              );
+                            },
+                            child: const Text('Chia sẻ'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFFF9800),
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () {
+                              final z = (order['zoneId'] ?? 'via_he').toString();
+                              final idx = (order['tableIdx'] as int?) ?? 1;
+                              Navigator.pop(ctx);
+                              _openTableOrderScreen(
+                                zoneId: z,
+                                idx: idx,
+                                menu: menu,
+                                groups: groups,
+                                shopData: shopData,
+                              );
+                            },
+                            child: const Text('Chỉnh sửa'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+  
   void _openOrderSummaryScreen({
     required String zoneId,
     required int idx,
