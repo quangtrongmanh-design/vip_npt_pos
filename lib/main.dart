@@ -433,8 +433,8 @@ class _VipPosShellState extends State<VipPosShell> {
 
   bool _deleteCategorySafe({
     required String categoryId,
-    required List> categories,
-    required List> products,
+    required List<dynamic> categories,
+    required List<dynamic> products,
     String fallbackCategoryId = 'other',
     bool archiveOnly = false,
   }) {
@@ -476,7 +476,7 @@ class _VipPosShellState extends State<VipPosShell> {
 
   bool _deactivateOrDeleteProductSafe({
     required String productId,
-    required List> products,
+    required List<dynamic> products,
     required bool hasTransactions,
     bool forceHardDelete = false,
   }) {
@@ -539,17 +539,7 @@ class _VipPosShellState extends State<VipPosShell> {
   }
 
   Widget? _buildHeaderBackButton(BuildContext context,
-      {bool isSubRoute = false}) {
-    final canPopRoute = isSubRoute || Navigator.of(context).canPop();
-    final hasTabHistory = _tabHistory.length > 1 || _bottomTab != 0;
-    if (!canPopRoute && !hasTabHistory) return null;
-
-    return IconButton(
-      icon: const Icon(Icons.arrow_back, color: Colors.white),
-      tooltip: 'Quay lại',
-      onPressed: () => _handleBackAction(context),
-    );
-  }_buildHeaderBackButton(BuildContext context, {bool isSubRoute = false}) {
+    {bool isSubRoute = false}) {
   final canPopRoute = isSubRoute || Navigator.of(context).canPop();
   final hasTabHistory = _tabHistory.length > 1 || _bottomTab != 0;
   if (!canPopRoute && !hasTabHistory) return null;
@@ -560,7 +550,6 @@ class _VipPosShellState extends State<VipPosShell> {
     onPressed: () => _handleBackAction(context),
   );
 }
-
   final _counterCart = >[];
   final _counterHeldOrders = >[];
   String? _activeCounterHeldId;
@@ -2307,7 +2296,7 @@ void _openOrderHistoryScreen({
           builder: (ctx, setStateView) {
             Future<void> pickTimeRange() async {
               final now = DateTime.now();
-              final picked = await showModalBottomSheet>(
+              final picked = await showModalBottomSheet(
                 context: ctx,
                 isScrollControlled: true,
                 builder: (sheetCtx) {
