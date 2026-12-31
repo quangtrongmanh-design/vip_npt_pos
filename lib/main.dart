@@ -3947,6 +3947,19 @@ void _openOrderHistoryScreen({
                       ),
                       onPressed: _openCounterHeldOrdersSheet,
                     ),
+                    const SizedBox(width: 8),
+                    ActionChip(
+                      avatar: const Icon(Icons.receipt_long_outlined, size: 16),
+                      label: const Text(
+                        'Lịch sử đơn',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      onPressed: () => _openOrderHistoryScreen(
+                        menu: menu,
+                        groups: groups,
+                        shopData: shopData,
+                      ),
+                    ),
                     const SizedBox(width: 10),
                     _zoneChip(
                         'via_he', 'Vỉa hè', '$busyViaHe/${counts['via_he']}'),
