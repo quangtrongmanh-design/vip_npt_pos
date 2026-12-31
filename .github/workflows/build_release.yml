@@ -44,6 +44,22 @@ jobs:
           path.write_text(text, encoding="utf-8")
           EOF
 
+      - name: Decode Release Keystore & key.properties
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_KEY_PASSWORD: ${{ secrets.KEY_KEY_PASSWORD }}
+        run: |
+          mkdir -p android/app
+          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/upload-keystore.jks
+          cat <<EOF > android/key.properties
+          storePassword=$KEY_STORE_PASSWORD
+          keyPassword=$KEY_KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+
       - run: flutter build appbundle --release
 
       - uses: actions/upload-artifact@v4
