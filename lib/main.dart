@@ -361,6 +361,8 @@ class _VipPosShellState extends State<VipPosShell> {
   int _poSeq = 3;
 
   final List<int> _tabHistory = <int>[0];
+  bool _counterShowMoreActions = false;
+  String _counterNote = '';
 
   int _counterQtyOf(String itemId) {
     final idx =
@@ -4535,48 +4537,140 @@ itemBuilder: (_, i) {
         ),
         SafeArea(
           top: false,
-          child: Container(
-            color: Colors.white,
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Quầy: ${_counterCart.length} món • ${_vnd(sum)}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w900,
-                            color: Color(0xFF1E88E5))),
-                    Text('TT: $_paymentMethod',
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _openCounterOrderSummaryScreen(shopData),
-                        icon: const Icon(Icons.receipt_long, size: 18),
-                        label: const Text('Xem đơn'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_counterShowMoreActions)
+                Container(
+                  color: const Color(0xFFFFF3E0),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      ActionChip(
+                        label: const Text('Ghi chú'),
+                        onPressed: () async {
+                          final ctrl =
+                              TextEditingController(text: _counterNote);
+                          final saved = await showDialog<bool>(
+                            context: context,
+                            builder: (d) => AlertDialog(
+                              title: const Text('Ghi chú đơn quầy'),
+                              content: TextField(
+                                controller: ctrl,
+                                decoration: const InputDecoration(
+                                  hintText: 'Không bắt buộc nhập',
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(d, false),
+                                  child: const Text('Hủy'),
+                                ),
+                                ElevatedButton(
+                                  onPressed: () => Navigator.pop(d, true),
+                                  child: const Text('Lưu'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (saved == true && mounted) {
+                            setState(() => _counterNote = ctrl.text.trim());
+                          }
+                        },
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: const Color(0xFFFF9800),
-                          foregroundColor: Colors.white,
+                      ActionChip(
+                        label: const Text('Tách đơn'),
+                        onPressed: () {
+                          if (_counterCart.length < 2) return;
+                          final moved = Map<String, dynamic>.from(
+                              _counterCart.removeLast());
+                          _counterHeldOrders.insert(0, {
+                            'id':
+                                'HOLD_${DateTime.now().millisecondsSinceEpoch}',
+                            'note': _counterNote.isEmpty
+                                ? 'Tách từ quầy'
+                                : _counterNote,
+                            'items': [moved],
+                            'createdAt': DateTime.now().toIso8601String(),
+                          });
+                          setState(() {});
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text('Đã tách 1 món sang Thẻ chờ')),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              Container(
+                color: Colors.white,
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('Quầy: ${_counterCart.length} món • ${_vnd(sum)}',
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF1E88E5))),
+                        Flexible(
+                          child: Text(
+                            _counterNote.isEmpty
+                                ? 'TT: $_paymentMethod'
+                                : 'TT: $_paymentMethod • $_counterNote',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         ),
-                        onPressed: _saveCounterHeldOrder,
-                        icon: const Icon(Icons.save_alt, size: 18),
-                        label: const Text('Lưu'),
-                      ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        IconButton(
+                          icon: Icon(
+                            _counterShowMoreActions
+                                ? Icons.keyboard_arrow_down
+                                : Icons.keyboard_arrow_up,
+                          ),
+                          onPressed: () => setState(
+                            () => _counterShowMoreActions =
+                                !_counterShowMoreActions,
+                          ),
+                        ),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () =>
+                                _openCounterOrderSummaryScreen(shopData),
+                            icon: const Icon(Icons.receipt_long, size: 18),
+                            label: const Text('Xem đơn'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFFFF9800),
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: _saveCounterHeldOrder,
+                            icon: const Icon(Icons.save_alt, size: 18),
+                            label: const Text('Lưu'),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ],
